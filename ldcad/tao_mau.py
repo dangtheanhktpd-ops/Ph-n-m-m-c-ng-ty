@@ -1,0 +1,32 @@
+"""Tạo file mẫu: python -m ldcad.tao_mau"""
+from pathlib import Path
+
+from .core.config import tao_file_mac_dinh
+from .core.excel_io import ghi_excel
+from .core.models import Cot, DuAn, ThongTin, Tuyen
+
+GOC = Path(__file__).resolve().parents[1]
+
+
+def du_an_mau() -> DuAn:
+    # Số liệu GIẢ, chỉ để chạy thử. Có cố ý 1 khoảng cột 135 m để thấy cảnh báo.
+    ds = [
+        Cot("1", "LT-12B", "Néo cuối", None, 0, xa="XNC-22", mong="MT-4", tiep_dia="TĐ-1"),
+        Cot("2", "LT-12B", "Đỡ", 95, 0, xa="XĐ-22", mong="MT-3"),
+        Cot("3", "LT-12B", "Đỡ", 100, 2, xa="XĐ-22", mong="MT-3"),
+        Cot("4", "LT-12C", "Néo thẳng", 105, 0, xa="XNT-22", mong="MT-4", tiep_dia="TĐ-1"),
+        Cot("5", "LT-12C", "Néo góc", 90, 30, xa="XNG-22", mong="MT-5", tiep_dia="TĐ-1"),
+        Cot("6", "LT-12B", "Đỡ", 110, 0, xa="XĐ-22", mong="MT-3"),
+        Cot("7", "LT-12B", "Đỡ", 135, 0, xa="XĐ-22", mong="MT-3"),
+        Cot("8", "LT-12C", "Néo góc", 100, -25, xa="XNG-22", mong="MT-5", tiep_dia="TĐ-1"),
+        Cot("9", "LT-12B", "Đỡ", 95, 0, xa="XĐ-22", mong="MT-3"),
+        Cot("10", "LT-12C", "Néo cuối", 85, 0, xa="XNC-22", mong="MT-4", tiep_dia="TĐ-1"),
+    ]
+    tt = ThongTin(ten_cong_trinh="Công trình mẫu – chạy thử", dia_diem="[cần điền]",
+                  cap_dien_ap="22 kV", day_dan="AC-70 [giả định]", so_pha=3, ty_le=2000)
+    return DuAn(thong_tin=tt, tuyen=[Tuyen("Tuyến mẫu", 10.0, ds)])
+
+
+if __name__ == "__main__":
+    print(ghi_excel(du_an_mau(), GOC / "samples" / "mau_10_cot.xlsx"))
+    print(tao_file_mac_dinh())

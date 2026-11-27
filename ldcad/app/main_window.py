@@ -1,0 +1,460 @@
+"""Giao diện chính (PySide6).
+
+Bố cục:  [Cây dự án + Thông tin] | [Bảng số liệu cột] | [Xem trước]
+         [Cảnh báo]                                    [Nút lệnh]
+"""
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import (
+    QApplication, QComboBox, QFileDialog, QFormLayout, QGraphicsScene, QGraphicsView,
+    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
+    QMessageBox, QPushButton, QSpinBox, QSplitter, QStyledItemDelegate, QTableWidget,
+    QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+)
+
+from ..core.bom import ghi_bang_vat_tu
+from ..core.checks import kiem_tra
+from ..core.config import doc_cau_hinh
+from ..core.excel_io import COT_EXCEL, SO_HOC, LoiNhapLieu, doc_excel, ghi_excel
+from ..core.models import CHUC_NANG, Cot, DuAn, ThongTin, Tuyen
+from ..drawing.plan import xuat_dxf
+
+COT_CHUC_NANG = [a for _, a, _ in COT_EXCEL].index("chuc_nang")
+COT_GOC = [a for _, a, _ in COT_EXCEL].index("goc_lai")
+
+
+class ChucNangDelegate(QStyledItemDelegate):
+    def createEditor(self, parent, option, index):
+        cb = QComboBox(parent)
+        cb.addItems(CHUC_NANG)
+        return cb
+
+    def setEditorData(self, editor, index):
+        editor.setCurrentText(index.data() or "Đỡ")
+
+    def setModelData(self, editor, model, index):
+        model.setData(index, editor.currentText())
+
+
+class XemTruoc(QGraphicsView):
+    """Vẽ nhanh tuyến từ mô hình (không qua DXF) để cập nhật tức thì."""
+
+    def __init__(self):
+        super().__init__()
+        self.setScene(QGraphicsScene(self))
+        self.setRenderHint(QPainter.Antialiasing)
+        self.setDragMode(QGraphicsView.ScrollHandDrag)
+        self.setBackgroundBrush(QColor("white"))
+        self._tu_khop = True
+
+    def wheelEvent(self, e):
+        f = 1.2 if e.angleDelta().y() > 0 else 1 / 1.2
+        self.scale(f, f)
+        self._tu_khop = False
+
+    def ve(self, tuyen: Tuyen, chon: int = -1, loi_cot: set[str] = frozenset()):
+        sc = self.scene()
+        sc.clear()
+        if len(tuyen.cot) < 1:
+            return
+        try:
+            pts = [QPointF(x, -y) for x, y in tuyen.toa_do()]
+        except (TypeError, ValueError):
+            return
+        xs = [p.x() for p in pts]
+        ys = [p.y() for p in pts]
+        span = max(max(xs) - min(xs), max(ys) - min(ys), 50.0)
+        r = span * 0.008
+        h = span * 0.014
+        but = QPen(QColor("#c00000"), 0)
+        sc.addPolygon(QPolygonF(pts), QPen(Qt.NoPen))  # để bbox
+        for i in range(len(pts) - 1):
+            sc.addLine(pts[i].x(), pts[i].y(), pts[i + 1].x(), pts[i + 1].y(), but)
+            d = math.dist((pts[i].x(), pts[i].y()), (pts[i + 1].x(), pts[i + 1].y()))
+            t = sc.addSimpleText(f"{d:.0f}")
+            t.setFont(QFont("Arial", 1))
+            t.setScale(h)
+            t.setBrush(QColor("#00808f"))
+            t.setPos((pts[i].x() + pts[i + 1].x()) / 2, (pts[i].y() + pts[i + 1].y()) / 2)
+        for i, (c, p) in enumerate(zip(tuyen.cot, pts)):
+            mau = QColor("#d00000") if c.ten in loi_cot else QColor("black")
+            pen = QPen(mau, 0)
+            if i == chon:
+                sc.addEllipse(p.x() - r * 2.5, p.y() - r * 2.5, r * 5, r * 5,
+                              QPen(QColor("#ff9900"), 0), QBrush(QColor(255, 153, 0, 80)))
+            to = QBrush(mau) if c.chuc_nang == "Néo góc" else QBrush(QColor("white"))
+            sc.addEllipse(p.x() - r, p.y() - r, 2 * r, 2 * r, pen, to)
+            if c.chuc_nang == "Néo thẳng":
+                sc.addLine(p.x() - r, p.y(), p.x() + r, p.y(), pen)
+                sc.addLine(p.x(), p.y() - r, p.x(), p.y() + r, pen)
+            elif c.chuc_nang == "Néo cuối":
+                tri = QPolygonF([QPointF(p.x() - r * .7, p.y() + r * .4),
+                                 QPointF(p.x() + r * .7, p.y() + r * .4),
+                                 QPointF(p.x(), p.y() - r * .8)])
+                sc.addPolygon(tri, pen)
+            t = sc.addSimpleText(f"C{c.ten}")
+            t.setFont(QFont("Arial", 1))
+            t.setScale(h * 1.2)
+            t.setBrush(mau)
+            t.setPos(p.x() - r, p.y() - r * 2 - h * 1.6)
+        if self._tu_khop:
+            self.khop()
+
+    def khop(self):
+        rect = self.scene().itemsBoundingRect()
+        m = max(rect.width(), rect.height()) * 0.05
+        self.fitInView(rect.adjusted(-m, -m, m, m), Qt.KeepAspectRatio)
+        self._tu_khop = True
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self._tu_khop:
+            self.khop()
+
+
+class CuaSoChinh(QMainWindow):
+    def __init__(self, file_excel: str | None = None):
+        super().__init__()
+        self.setWindowTitle("LĐ-CAD – Thiết kế đường dây (mốc 1)")
+        self.resize(1400, 820)
+        self.cfg = doc_cau_hinh()
+        self.file_hien_tai: Path | None = None
+        self.thong_tin = ThongTin()
+        self.huong_dau = 0.0
+        self.ten_tuyen = "Tuyến 1"
+        self._dang_nap = False
+        self._hen_gio = QTimer(self, singleShot=True, interval=250)
+        self._hen_gio.timeout.connect(self.cap_nhat)
+
+        self._tao_giao_dien()
+        self._tao_menu()
+        if file_excel:
+            self.mo_file(file_excel)
+        else:
+            self._nap(DuAn(tuyen=[Tuyen(cot=[Cot("1", chuc_nang="Néo cuối")])]))
+
+    # ---------- dựng giao diện ----------
+    def _tao_giao_dien(self):
+        # trái: cây + thông tin
+        self.cay = QTreeWidget()
+        self.cay.setHeaderHidden(True)
+        self.cay.itemClicked.connect(self._chon_tren_cay)
+
+        self.o_tt: dict[str, QLineEdit] = {}
+        form = QFormLayout()
+        for nhan, attr in (("Công trình", "ten_cong_trinh"), ("Địa điểm", "dia_diem"),
+                           ("Cấp điện áp", "cap_dien_ap"), ("Dây dẫn", "day_dan"),
+                           ("Đơn vị TK", "don_vi_thiet_ke")):
+            o = QLineEdit()
+            o.textEdited.connect(self._hen_cap_nhat)
+            self.o_tt[attr] = o
+            form.addRow(nhan, o)
+        self.o_so_pha = QSpinBox(minimum=1, maximum=4)
+        self.o_ty_le = QSpinBox(minimum=100, maximum=50000, singleStep=500)
+        self.o_huong = QLineEdit()
+        for o in (self.o_so_pha, self.o_ty_le):
+            o.valueChanged.connect(self._hen_cap_nhat)
+        self.o_huong.textEdited.connect(self._hen_cap_nhat)
+        form.addRow("Số pha", self.o_so_pha)
+        form.addRow("Tỷ lệ 1:", self.o_ty_le)
+        form.addRow("Hướng đầu (°)", self.o_huong)
+        nhom_tt = QGroupBox("Thông tin dự án")
+        nhom_tt.setLayout(form)
+
+        trai = QWidget()
+        lt = QVBoxLayout(trai)
+        lt.addWidget(QLabel("<b>Cây dự án</b>"))
+        lt.addWidget(self.cay, 1)
+        lt.addWidget(nhom_tt)
+
+        # giữa: bảng
+        self.bang = QTableWidget(0, len(COT_EXCEL))
+        ngan = {"Góc lái (độ, + phải / - trái)": "Góc lái (°)"}
+        self.bang.setHorizontalHeaderLabels([ngan.get(n, n) for n, _, _ in COT_EXCEL])
+        self.bang.horizontalHeaderItem(COT_GOC).setToolTip("+ lái phải, - lái trái")
+        for i, (_, _, w) in enumerate(COT_EXCEL):
+            self.bang.setColumnWidth(i, w * 7)
+        self.bang.setItemDelegateForColumn(COT_CHUC_NANG, ChucNangDelegate(self.bang))
+        self.bang.itemChanged.connect(self._hen_cap_nhat)
+        self.bang.currentCellChanged.connect(lambda r, *_: self._ve(r))
+        nut_them = QPushButton("+ Thêm cột")
+        nut_them.clicked.connect(self.them_cot)
+        nut_xoa = QPushButton("– Xóa cột")
+        nut_xoa.clicked.connect(self.xoa_cot)
+        giua = QWidget()
+        lg = QVBoxLayout(giua)
+        hb = QHBoxLayout()
+        hb.addWidget(QLabel("<b>Số liệu cột</b>"))
+        hb.addStretch()
+        hb.addWidget(nut_them)
+        hb.addWidget(nut_xoa)
+        lg.addLayout(hb)
+        lg.addWidget(self.bang)
+
+        # phải: xem trước
+        self.xem = XemTruoc()
+        nut_khop = QPushButton("Vừa màn hình")
+        nut_khop.clicked.connect(self.xem.khop)
+        phai = QWidget()
+        lp = QVBoxLayout(phai)
+        hp = QHBoxLayout()
+        hp.addWidget(QLabel("<b>Xem trước mặt bằng</b>"))
+        hp.addStretch()
+        hp.addWidget(nut_khop)
+        lp.addLayout(hp)
+        lp.addWidget(self.xem)
+
+        tren = QSplitter()
+        tren.addWidget(trai)
+        tren.addWidget(giua)
+        tren.addWidget(phai)
+        tren.setSizes([280, 640, 480])
+
+        # dưới: cảnh báo + nút
+        self.ds_canh_bao = QListWidget()
+        self.ds_canh_bao.itemClicked.connect(self._chon_canh_bao)
+        self.nhan_tong = QLabel()
+        nut = {}
+        for ten, ham in (("Kiểm tra", self.cap_nhat), ("Xuất DXF", self.xuat_dxf),
+                         ("Xuất vật tư", self.xuat_vat_tu)):
+            b = QPushButton(ten)
+            b.setMinimumHeight(34)
+            b.clicked.connect(ham)
+            nut[ten] = b
+        cot_nut = QVBoxLayout()
+        cot_nut.addWidget(self.nhan_tong)
+        for b in nut.values():
+            cot_nut.addWidget(b)
+        cot_nut.addStretch()
+        duoi = QWidget()
+        ld = QHBoxLayout(duoi)
+        khung_cb = QVBoxLayout()
+        khung_cb.addWidget(QLabel("<b>Cảnh báo / lỗi</b>"))
+        khung_cb.addWidget(self.ds_canh_bao)
+        ld.addLayout(khung_cb, 1)
+        ld.addLayout(cot_nut)
+
+        doc = QSplitter(Qt.Vertical)
+        doc.addWidget(tren)
+        doc.addWidget(duoi)
+        doc.setSizes([620, 200])
+        self.setCentralWidget(doc)
+
+    def _tao_menu(self):
+        m = self.menuBar().addMenu("&Tệp")
+        for ten, phim, ham in (("Mở Excel…", "Ctrl+O", self.hoi_mo_file),
+                               ("Lưu Excel", "Ctrl+S", self.luu),
+                               ("Lưu Excel thành…", "Ctrl+Shift+S", self.luu_thanh),
+                               ("Xuất DXF…", "Ctrl+E", self.xuat_dxf),
+                               ("Xuất vật tư…", "", self.xuat_vat_tu)):
+            a = QAction(ten, self)
+            if phim:
+                a.setShortcut(phim)
+            a.triggered.connect(ham)
+            m.addAction(a)
+
+    # ---------- dữ liệu <-> giao diện ----------
+    def _nap(self, du_an: DuAn):
+        self._dang_nap = True
+        tt = du_an.thong_tin
+        self.thong_tin = tt
+        for attr, o in self.o_tt.items():
+            o.setText(str(getattr(tt, attr)))
+        self.o_so_pha.setValue(tt.so_pha)
+        self.o_ty_le.setValue(tt.ty_le)
+        t = du_an.tuyen[0] if du_an.tuyen else Tuyen()
+        self.ten_tuyen = t.ten
+        self.o_huong.setText(f"{t.huong_dau:g}")
+        self.bang.setRowCount(0)
+        for c in t.cot:
+            self._them_dong(c)
+        self._dang_nap = False
+        self.cap_nhat()
+
+    def _them_dong(self, c: Cot, vi_tri: int | None = None):
+        r = self.bang.rowCount() if vi_tri is None else vi_tri
+        self.bang.insertRow(r)
+        for j, (_, attr, _) in enumerate(COT_EXCEL):
+            v = getattr(c, attr)
+            s = "" if v is None else (f"{v:g}" if isinstance(v, float) else str(v))
+            self.bang.setItem(r, j, QTableWidgetItem(s))
+
+    def du_an(self) -> tuple[DuAn, list[str]]:
+        """Đọc bảng -> mô hình. Trả về (dự án, lỗi định dạng)."""
+        loi = []
+        ds = []
+        for r in range(self.bang.rowCount()):
+            d = {}
+            for j, (nhan, attr, _) in enumerate(COT_EXCEL):
+                it = self.bang.item(r, j)
+                s = it.text().strip() if it else ""
+                if attr in SO_HOC:
+                    if s:
+                        try:
+                            d[attr] = float(s.replace(",", "."))
+                        except ValueError:
+                            loi.append(f"[Lỗi] Dòng {r + 1}, '{nhan}': '{s}' không phải số")
+                            d[attr] = None
+                    else:
+                        d[attr] = None
+                else:
+                    d[attr] = s
+            if not d["ten"]:
+                continue
+            d["goc_lai"] = d["goc_lai"] or 0.0
+            d["chuc_nang"] = d["chuc_nang"] or "Đỡ"
+            ds.append(Cot(**d))
+        tt = ThongTin(**{a: o.text() for a, o in self.o_tt.items()},
+                      so_pha=self.o_so_pha.value(), ty_le=self.o_ty_le.value())
+        try:
+            huong = float(self.o_huong.text().replace(",", ".") or 0)
+        except ValueError:
+            huong = 0.0
+            loi.append("[Lỗi] Hướng đoạn đầu không phải số")
+        return DuAn(thong_tin=tt, tuyen=[Tuyen(self.ten_tuyen, huong, ds)]), loi
+
+    # ---------- cập nhật ----------
+    def _hen_cap_nhat(self, *_):
+        if not self._dang_nap:
+            self._hen_gio.start()
+
+    def cap_nhat(self):
+        du_an, loi = self.du_an()
+        t = du_an.tuyen[0]
+        cbs = kiem_tra(t, self.cfg)
+        self.ds_canh_bao.clear()
+        self._loi_cot = {c.cot for c in cbs if c.cot}
+        for s in loi:
+            self.ds_canh_bao.addItem(QListWidgetItem(s))
+        for c in cbs:
+            it = QListWidgetItem(str(c))
+            it.setData(Qt.UserRole, c.cot)
+            it.setForeground(QColor("#c00000") if c.muc == "Lỗi" else QColor("#b36b00"))
+            self.ds_canh_bao.addItem(it)
+        if not loi and not cbs:
+            self.ds_canh_bao.addItem("✔ Không có cảnh báo")
+        self.so_loi = len(loi) + sum(c.muc == "Lỗi" for c in cbs)
+        self.nhan_tong.setText(f"{len(t.cot)} cột · {t.chieu_dai():,.0f} m\n"
+                               f"{self.so_loi} lỗi · {len(cbs) - self.so_loi + len(loi)} cảnh báo")
+        self._cap_nhat_cay(du_an)
+        self._ve(self.bang.currentRow(), t)
+
+    def _ve(self, dong: int, tuyen: Tuyen | None = None):
+        if tuyen is None:
+            tuyen = self.du_an()[0].tuyen[0]
+        self.xem.ve(tuyen, dong, getattr(self, "_loi_cot", set()))
+
+    def _cap_nhat_cay(self, du_an: DuAn):
+        self.cay.clear()
+        goc = QTreeWidgetItem([du_an.thong_tin.ten_cong_trinh or "Dự án"])
+        self.cay.addTopLevelItem(goc)
+        t = du_an.tuyen[0]
+        nut_t = QTreeWidgetItem([f"{t.ten} ({len(t.cot)} cột)"])
+        goc.addChild(nut_t)
+        for i, c in enumerate(t.cot):
+            it = QTreeWidgetItem([f"C{c.ten}  {c.chuc_nang}  {c.loai_cot}"])
+            it.setData(0, Qt.UserRole, c.ten)
+            if c.ten in self._loi_cot:
+                it.setForeground(0, QColor("#c00000"))
+            nut_t.addChild(it)
+        goc.addChild(QTreeWidgetItem(["Trạm biến áp (giai đoạn 2)"]))
+        self.cay.expandAll()
+
+    def _tim_dong(self, ten: str) -> int:
+        for r in range(self.bang.rowCount()):
+            it = self.bang.item(r, 0)
+            if it and it.text().strip() == ten:
+                return r
+        return -1
+
+    def _chon_tren_cay(self, item, _col):
+        ten = item.data(0, Qt.UserRole)
+        if ten:
+            self.bang.selectRow(self._tim_dong(ten))
+
+    def _chon_canh_bao(self, item):
+        ten = item.data(Qt.UserRole)
+        if ten:
+            self.bang.selectRow(self._tim_dong(ten))
+
+    # ---------- thao tác ----------
+    def them_cot(self):
+        r = self.bang.currentRow()
+        vi_tri = r + 1 if r >= 0 else self.bang.rowCount()
+        self._them_dong(Cot(str(self.bang.rowCount() + 1), khoang_cot=100.0), vi_tri)
+        self.bang.selectRow(vi_tri)
+        self.cap_nhat()
+
+    def xoa_cot(self):
+        r = self.bang.currentRow()
+        if r >= 0:
+            self.bang.removeRow(r)
+            self.cap_nhat()
+
+    def hoi_mo_file(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Mở số liệu tuyến", "", "Excel (*.xlsx)")
+        if f:
+            self.mo_file(f)
+
+    def mo_file(self, f: str):
+        try:
+            self._nap(doc_excel(f))
+        except (LoiNhapLieu, OSError, KeyError) as e:
+            QMessageBox.critical(self, "Lỗi mở file", str(e))
+            return
+        self.file_hien_tai = Path(f)
+        self.setWindowTitle(f"LĐ-CAD – {Path(f).name}")
+
+    def luu(self):
+        if not self.file_hien_tai:
+            return self.luu_thanh()
+        ghi_excel(self.du_an()[0], self.file_hien_tai)
+        self.statusBar().showMessage(f"Đã lưu {self.file_hien_tai}", 4000)
+
+    def luu_thanh(self):
+        f, _ = QFileDialog.getSaveFileName(self, "Lưu số liệu", "", "Excel (*.xlsx)")
+        if f:
+            self.file_hien_tai = Path(f)
+            self.luu()
+
+    def _ten_goi_y(self, duoi: str) -> str:
+        if self.file_hien_tai:
+            return str(self.file_hien_tai.with_name(self.file_hien_tai.stem + duoi))
+        return "ban_ve" + duoi
+
+    def _cho_phep_xuat(self) -> bool:
+        self.cap_nhat()
+        if self.so_loi:
+            QMessageBox.warning(self, "Chưa xuất được", f"Còn {self.so_loi} lỗi nhập liệu, xem danh sách cảnh báo.")
+            return False
+        return True
+
+    def xuat_dxf(self):
+        if not self._cho_phep_xuat():
+            return
+        f, _ = QFileDialog.getSaveFileName(self, "Xuất bản vẽ", self._ten_goi_y("_mat_bang.dxf"), "DXF (*.dxf)")
+        if f:
+            xuat_dxf(self.du_an()[0], f)
+            self.statusBar().showMessage(f"Đã xuất {f}", 6000)
+
+    def xuat_vat_tu(self):
+        if not self._cho_phep_xuat():
+            return
+        f, _ = QFileDialog.getSaveFileName(self, "Xuất bảng vật tư", self._ten_goi_y("_vat_tu.xlsx"), "Excel (*.xlsx)")
+        if f:
+            ghi_bang_vat_tu(self.du_an()[0], self.cfg, f)
+            self.statusBar().showMessage(f"Đã xuất {f}", 6000)
+
+
+def chay(argv=None) -> int:
+    argv = sys.argv if argv is None else argv
+    app = QApplication(argv)
+    w = CuaSoChinh(argv[1] if len(argv) > 1 else None)
+    w.show()
+    return app.exec()

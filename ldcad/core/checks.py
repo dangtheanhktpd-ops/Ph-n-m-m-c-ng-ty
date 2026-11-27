@@ -1,0 +1,75 @@
+"""Kiểm tra số liệu tuyến trước khi xuất bản vẽ."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .models import CHUC_NANG, Tuyen
+
+
+@dataclass
+class CanhBao:
+    muc: str        # "Lỗi" | "Cảnh báo"
+    cot: str        # tên cột liên quan ("" nếu chung)
+    noi_dung: str
+
+    def __str__(self) -> str:
+        vt = f"Cột {self.cot}: " if self.cot else ""
+        return f"[{self.muc}] {vt}{self.noi_dung}"
+
+
+LA_NEO = {"Néo thẳng", "Néo góc", "Néo cuối"}
+
+
+def kiem_tra(tuyen: Tuyen, cfg: dict[str, float]) -> list[CanhBao]:
+    kq: list[CanhBao] = []
+    ds = tuyen.cot
+    if len(ds) < 2:
+        kq.append(CanhBao("Lỗi", "", "Tuyến cần ít nhất 2 cột"))
+        return kq
+
+    # trùng tên
+    da_gap = set()
+    for c in ds:
+        if c.ten in da_gap:
+            kq.append(CanhBao("Lỗi", c.ten, "Trùng tên cột"))
+        da_gap.add(c.ten)
+
+    dung_xy = all(c.x is not None and c.y is not None for c in ds)
+    for i, c in enumerate(ds):
+        if not c.loai_cot:
+            kq.append(CanhBao("Lỗi", c.ten, "Chưa nhập loại cột"))
+        if c.chuc_nang not in CHUC_NANG:
+            kq.append(CanhBao("Lỗi", c.ten, f"Chức năng '{c.chuc_nang}' không hợp lệ ({', '.join(CHUC_NANG)})"))
+        if i > 0 and not dung_xy and (c.khoang_cot is None or c.khoang_cot <= 0):
+            kq.append(CanhBao("Lỗi", c.ten, "Thiếu khoảng cột"))
+        if c.chuc_nang == "Đỡ" and abs(c.goc_lai) > cfg["goc_toi_da_cot_do"]:
+            kq.append(CanhBao("Cảnh báo", c.ten,
+                              f"Góc lái {c.goc_lai:g}° > {cfg['goc_toi_da_cot_do']:g}° nhưng đang là cột đỡ"))
+        if c.chuc_nang == "Néo góc" and c.goc_lai == 0:
+            kq.append(CanhBao("Cảnh báo", c.ten, "Cột néo góc nhưng góc lái = 0"))
+
+    for dau_cuoi in (ds[0], ds[-1]):
+        if dau_cuoi.chuc_nang != "Néo cuối":
+            kq.append(CanhBao("Cảnh báo", dau_cuoi.ten, "Cột đầu/cuối tuyến nên là néo cuối"))
+
+    # khoảng cột (theo hình học thực tế)
+    kc = tuyen.khoang_cot_thuc()
+    for i, d in enumerate(kc):
+        ten = f"{ds[i].ten}–{ds[i + 1].ten}"
+        if d > cfg["kc_toi_da"]:
+            kq.append(CanhBao("Cảnh báo", ds[i + 1].ten, f"Khoảng cột {ten} = {d:.1f} m > {cfg['kc_toi_da']:g} m"))
+        elif 0 < d < cfg["kc_canh_bao_ngan"]:
+            kq.append(CanhBao("Cảnh báo", ds[i + 1].ten, f"Khoảng cột {ten} = {d:.1f} m ngắn bất thường"))
+
+    # khoảng néo
+    tich = 0.0
+    neo_truoc = ds[0].ten
+    for i, d in enumerate(kc):
+        tich += d
+        c = ds[i + 1]
+        if c.chuc_nang in LA_NEO:
+            if tich > cfg["kc_neo_toi_da"]:
+                kq.append(CanhBao("Cảnh báo", c.ten, f"Khoảng néo {neo_truoc}–{c.ten} = {tich:.0f} m > {cfg['kc_neo_toi_da']:g} m"))
+            tich = 0.0
+            neo_truoc = c.ten
+    return kq
