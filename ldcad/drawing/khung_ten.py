@@ -215,7 +215,7 @@ def gia_tri_khung_ten(thong_tin, ten_ban_ve: str, ty_le: int) -> dict[str, str]:
     ct = f"CT: {tt.ten_cong_trinh}" if tt.ten_cong_trinh else ""
     for i, s in enumerate(_chia_dong(ct, 3, 48), start=1):
         gt[f"CONG_TRINH_{i}"] = s
-    dong = [d for d in _chia_dong(ten_ban_ve, 3, 30) if d]
+    dong = [d for d in _chia_dong(ten_ban_ve, 3, 26) if d]
     dong = [""] * ((3 - len(dong)) // 2) + dong          # căn giữa theo chiều đứng
     dong += [""] * (3 - len(dong))
     for i, s in enumerate(dong, start=1):

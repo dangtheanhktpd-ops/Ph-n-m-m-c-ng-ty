@@ -150,7 +150,7 @@ def test_khung_ten_a3(tmp_path):
     # thông tin chưa có -> để trống
     for tag in ("DON_VI", "DON_VI_CAP_TREN", "HO_TEN_1", "THOI_GIAN", "BVS"):
         assert gt[tag] == ""
-    assert "MẶT BẰNG TUYẾN" in gt["TEN_BAN_VE_2"]
+    assert "MẶT BẰNG TUYẾN" in gt["TEN_BAN_VE_1"] + gt["TEN_BAN_VE_2"]
     vp = [e for e in psp.query("VIEWPORT") if e.dxf.id != 1]
     assert len(vp) == 1
     assert vp[0].dxf.view_height / vp[0].dxf.height == pytest.approx(ty_le / 1000)

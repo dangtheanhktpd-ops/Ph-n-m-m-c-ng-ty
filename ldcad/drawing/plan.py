@@ -93,11 +93,12 @@ def ve_so_hieu_cot(msp, ten: str, tam, k: float) -> None:
     if "/" in ten:
         tren, duoi = ten.rsplit("/", 1)
         w, _ = _hop_chu(ten, loai)
-        g = 0.6 * k
+        g = 0.6 * k                       # khe giữa chữ và gạch phân số (mm giấy)
+        nho_ra = 0.4 * k                     # gạch dài hơn chữ mỗi bên
         _chu(msp, tren, (tam[0], tam[1] + g), loai, k, "DZ_SO_HIEU_COT", CL.BOTTOM_CENTER)
-        msp.add_line((tam[0] - w / 2 * k, tam[1]), (tam[0] + w / 2 * k, tam[1]),
+        msp.add_line((tam[0] - w / 2 * k - nho_ra, tam[1]), (tam[0] + w / 2 * k + nho_ra, tam[1]),
                      dxfattribs={"layer": "DZ_SO_HIEU_COT", "lineweight": 25})
-        _chu(msp, duoi, (tam[0], tam[1] - g - h * k), loai, k, "DZ_SO_HIEU_COT", CL.BOTTOM_CENTER)
+        _chu(msp, duoi, (tam[0], tam[1] - g), loai, k, "DZ_SO_HIEU_COT", CL.TOP_CENTER)
     else:
         _chu(msp, ten, tam, loai, k, "DZ_SO_HIEU_COT", CL.MIDDLE_CENTER)
 
@@ -278,9 +279,36 @@ def xuat_dxf(du_an: DuAn, path: str | Path) -> tuple[Path, int]:
     return Path(path), ty_le
 
 
+# Máy không cài Arial/Times (vd máy chủ Linux): ảnh xem trước dùng Liberation – bộ phông
+# có kích thước chữ trùng Arial/Times New Roman. Máy Windows có phông thật thì không đổi gì.
+PHONG_THAY_THE = {
+    "LiberationSans-Regular.ttf": "arial.ttf",
+    "LiberationSans-Bold.ttf": "arialbd.ttf",
+    "LiberationSerif-Regular.ttf": "times.ttf",
+    "LiberationSerif-Bold.ttf": "timesbd.ttf",
+}
+
+
+def _chuan_bi_phong_xem_truoc() -> None:
+    from ezdxf.fonts import fonts
+    fonts.font_manager.add_synonyms(PHONG_THAY_THE, reverse=False)
+
+
+def _bu_net_dut_xem_truoc(doc, lay) -> None:
+    """Bộ dựng ảnh (ezdxf) nhân nét đứt trong viewport thêm một lần tỷ lệ, khác AutoCAD.
+    Chỉ sửa bản sao trong bộ nhớ để ảnh khớp bản in AutoCAD; file DXF giữ nguyên."""
+    vps = [v for v in lay.query("VIEWPORT") if v.dxf.id != 1 and v.dxf.height > 0]
+    if not vps:
+        return
+    k = vps[0].dxf.view_height / vps[0].dxf.height        # mét model / mm giấy
+    for e in doc.modelspace():
+        if e.dxf.is_supported("ltscale"):
+            e.dxf.ltscale = e.dxf.get("ltscale", 1.0) / k
+
+
 def xuat_png(path_dxf: str | Path, path_png: str | Path, dpi: int = 150) -> Path:
     """Render layout A3 (khung + tuyến) ra PNG để xem trước / gửi duyệt.
-    Ảnh dùng phông thay thế nếu máy không có Arial/Times; AutoCAD trên Windows dùng đúng phông."""
+    Ảnh khớp bản in AutoCAD: phông cùng kích thước Arial/Times, nét đứt đúng mm giấy."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -291,6 +319,9 @@ def xuat_png(path_dxf: str | Path, path_png: str | Path, dpi: int = 150) -> Path
 
     doc = ezdxf.readfile(path_dxf)
     lay = doc.paperspace("A3_MAT_BANG") if "A3_MAT_BANG" in doc.layout_names() else doc.modelspace()
+    _chuan_bi_phong_xem_truoc()
+    if lay.name != "Model":
+        _bu_net_dut_xem_truoc(doc, lay)
     fig = plt.figure(figsize=(420 / 25.4, 297 / 25.4))
     ax = fig.add_axes([0, 0, 1, 1])
     cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.BLACK,
