@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .core.bom import ghi_bang_vat_tu
-from .core.checks import kiem_tra
+from .core.checks import kiem_tra, kiem_tra_thong_tin
 from .core.config import doc_cau_hinh
 from .core.excel_io import LoiNhapLieu, doc_excel
 from .drawing.plan import xuat_dxf, xuat_pdf, xuat_png
@@ -29,6 +29,9 @@ def main(argv=None) -> int:
         print(f"[Khi đọc file] {s}")
     cfg = doc_cau_hinh()
     co_loi = False
+    for cb in kiem_tra_thong_tin(du_an.thong_tin):
+        print(cb)
+        co_loi |= cb.muc == "Lỗi"
     for t in du_an.tuyen:
         for cb in kiem_tra(t, cfg):
             print(cb)

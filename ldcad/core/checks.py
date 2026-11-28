@@ -82,3 +82,13 @@ def kiem_tra(tuyen: Tuyen, cfg: dict[str, float]) -> list[CanhBao]:
             tich = 0.0
             neo_truoc = c.ten
     return kq
+
+
+def kiem_tra_thong_tin(thong_tin) -> list[CanhBao]:
+    """Kiểm tra phần thông tin dự án (ngoài số liệu cột)."""
+    from ..drawing.quy_cach import DANH_SACH
+    kq = []
+    if (thong_tin.quy_cach or "").strip() not in DANH_SACH:
+        kq.append(CanhBao("Lỗi", "", f"Quy cách Điện lực '{thong_tin.quy_cach}' chưa có "
+                                     f"(đang có: {', '.join(DANH_SACH)})"))
+    return kq

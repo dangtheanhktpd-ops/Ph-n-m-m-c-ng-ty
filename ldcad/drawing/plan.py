@@ -1,11 +1,11 @@
 """Sinh bản vẽ mặt bằng tuyến (DXF).
 
-- Tuyến vẽ ở Model (đơn vị m); ký hiệu, chữ, nét lấy theo kieu_ve.py (đo từ
-  bản vẽ mẫu của Điện lực) và nhân theo tỷ lệ để in ra đúng kích thước.
+- Tuyến vẽ ở Model (đơn vị m). Nét, ký hiệu, nhãn cột, ghi chú, khung tên lấy theo
+  BỘ QUY CÁCH của Điện lực mà dự án chọn (thư mục quy_cach/), nhân theo tỷ lệ để in
+  ra đúng kích thước.
 - Khung A3 + khung tên + ghi chú ở Layout "A3_MAT_BANG", viewport đúng tỷ lệ.
-- Nét ẩn (đường dây sửa chữa) dùng linetype DZ_NET_AN với PSLTSCALE = 1,
-  LTSCALE = 1: trong Layout nét đứt tính theo mm giấy, nên in ra gạch 4,3 mm –
-  hở 3 mm ở mọi tỷ lệ viewport, không bị dính thành nét liền.
+- Nét đứt dùng PSLTSCALE = 1, LTSCALE = 1: trong Layout nét đứt tính theo mm giấy,
+  nên in ra đúng độ dài gạch ở mọi tỷ lệ viewport, không bị dính thành nét liền.
 """
 from __future__ import annotations
 
@@ -13,16 +13,18 @@ import math
 from pathlib import Path
 
 import ezdxf
-from ezdxf.enums import TextEntityAlignment as CL
 
+from ..core.config import doc_cong_ty
 from ..core.models import DuAn, Tuyen
-from . import khung_ten as kt
-from . import kieu_ve as kv
+from .quy_cach import QuyCach, lay_quy_cach
+from .quy_cach.chung import KHO_A3, phap_tuyen, tao_kieu_chu
 
+# layer chung: tên -> (màu ACI, độ dày nét mm)
 LAYER_KHAC = {
     "DZ_COT": (7, 0.25),
-    "DZ_SO_HIEU_COT": (7, 0.25),
+    "DZ_SO_HIEU_COT": (7, 0.18),
     "DZ_KHOANG_COT": (7, 0.18),
+    "DZ_GHI_CHU_DAY": (7, 0.18),
     "KHUNG_TEN": (7, 0.18),
 }
 
@@ -30,116 +32,16 @@ LAYER_KHAC = {
 TRANG_IN = ("ISO_full_bleed_A3", "DWG To PDF.pc3", "monochrome.ctb")
 
 TY_LE_CHUAN = [200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000]
-LE_CHU_MM = 8.0         # chừa chỗ cho chữ quanh tuyến (mm giấy)
 
 
-# ---------------- ký hiệu cột ----------------
-def _tao_block_ky_hieu(doc) -> None:
-    """Ký hiệu cột theo chú giải bản mẫu, kích thước in thật (mm)."""
-    r = kv.KICH_THUOC_COT / 2
-    lw_moi = int(kv.NET_COT_MOI * 100)
-
-    def tron_dac(b, c=(0, 0)):
-        b.add_circle(c, r)
-        h = b.add_hatch(color=256)
-        h.paths.add_edge_path().add_arc(c, r, 0, 360)
-
-    def vuong_dac(b):
-        pts = [(-r, -r), (r, -r), (r, r), (-r, r)]
-        b.add_lwpolyline(pts, close=True)
-        h = b.add_hatch(color=256)
-        h.paths.add_polyline_path(pts, is_closed=True)
-
-    b = doc.blocks.new("DZ_COT_HIEN_CO_TRON")
-    tron_dac(b)
-    b = doc.blocks.new("DZ_COT_HIEN_CO_VUONG")
-    vuong_dac(b)
-    b = doc.blocks.new("DZ_COT_XAY_MOI")
-    b.add_circle((0, 0), r, dxfattribs={"lineweight": lw_moi})
-    # Thay mới: cột cũ (đặc) + cột mới (○) ngay cạnh  [cần xác minh quy ước]
-    for ten, ve_cu in (("DZ_COT_THAY_MOI_TRON", tron_dac), ("DZ_COT_THAY_MOI_VUONG", vuong_dac)):
-        b = doc.blocks.new(ten)
-        ve_cu(b)
-        b.add_circle((0, 2 * r + 0.2), r * 0.8, dxfattribs={"lineweight": lw_moi})
-
-
-def ten_block_cot(trang_thai: str, loai_cot: str) -> str:
-    vuong = kv.la_cot_vuong(loai_cot)
-    if trang_thai == "Hiện có":
-        return "DZ_COT_HIEN_CO_VUONG" if vuong else "DZ_COT_HIEN_CO_TRON"
-    if trang_thai == "Thay mới":
-        return "DZ_COT_THAY_MOI_VUONG" if vuong else "DZ_COT_THAY_MOI_TRON"
-    return "DZ_COT_XAY_MOI"
-
-
-# ---------------- chữ ----------------
-def _chu(msp, text, pos, loai, k, layer, align=CL.MIDDLE_CENTER):
-    style, h = kv.CHU[loai]
-    t = msp.add_text(text, height=h * k, dxfattribs={"layer": layer, "style": style})
-    t.set_placement(pos, align=align)
-    return t
-
-
-def _hop_chu(text: str, loai: str) -> tuple[float, float]:
-    """(rộng, cao) mm của nhãn; tên có '/' được viết dạng phân số 2 tầng."""
-    style, h = kv.CHU[loai]
-    dam = style.endswith("DAM")
-    if "/" in text:
-        tren, duoi = text.rsplit("/", 1)
-        return max(kv.rong_chu(tren, h, dam), kv.rong_chu(duoi, h, dam)), 2 * h + 1.2
-    return kv.rong_chu(text, h, dam), h
-
-
-def ve_so_hieu_cot(msp, ten: str, tam, k: float) -> None:
-    loai = "so_hieu_cot"
-    h = kv.CHU[loai][1]
-    if "/" in ten:
-        tren, duoi = ten.rsplit("/", 1)
-        w, _ = _hop_chu(ten, loai)
-        g = 0.6 * k                       # khe giữa chữ và gạch phân số (mm giấy)
-        nho_ra = 0.4 * k                     # gạch dài hơn chữ mỗi bên
-        _chu(msp, tren, (tam[0], tam[1] + g), loai, k, "DZ_SO_HIEU_COT", CL.BOTTOM_CENTER)
-        msp.add_line((tam[0] - w / 2 * k - nho_ra, tam[1]), (tam[0] + w / 2 * k + nho_ra, tam[1]),
-                     dxfattribs={"layer": "DZ_SO_HIEU_COT", "lineweight": 25})
-        _chu(msp, duoi, (tam[0], tam[1] - g), loai, k, "DZ_SO_HIEU_COT", CL.TOP_CENTER)
-    else:
-        _chu(msp, ten, tam, loai, k, "DZ_SO_HIEU_COT", CL.MIDDLE_CENTER)
-
-
-# ---------------- tuyến ----------------
-def _phap_tuyen(pts, i):
-    """Pháp tuyến trái (đơn vị) tại cột i: phân giác hai đoạn kề."""
-    n = len(pts)
-    vs = []
-    for a, b in ((i - 1, i), (i, i + 1)):
-        if 0 <= a and b < n:
-            dx, dy = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
-            L = math.hypot(dx, dy)
-            if L > 0:
-                vs.append((-dy / L, dx / L))
-    if not vs:
-        return (0.0, 1.0)
-    nx, ny = sum(v[0] for v in vs), sum(v[1] for v in vs)
-    L = math.hypot(nx, ny)
-    return (nx / L, ny / L) if L > 1e-9 else vs[0]
-
-
-def _vi_tri_hop(p, n, cach, w, h, k):
-    """Đặt hộp chữ (w×h mm) bên cạnh p theo hướng n, mép gần cách p 'cach' mm."""
-    # khoảng từ tâm hộp tới mép theo hướng n (hộp chữ nhật nằm ngang)
-    ban_kinh = abs(n[0]) * w / 2 + abs(n[1]) * h / 2
-    d = (cach + ban_kinh) * k
-    return p[0] + n[0] * d, p[1] + n[1] * d
-
-
-def ve_tuyen(msp, tuyen: Tuyen, ty_le: int) -> tuple[float, float, float, float]:
-    """Vẽ một tuyến vào modelspace. Trả về bbox (xmin, ymin, xmax, ymax) theo m."""
+def ve_tuyen(msp, tuyen: Tuyen, ty_le: int, qc: QuyCach, day_mac_dinh: str = ""):
+    """Vẽ một tuyến vào modelspace theo bộ quy cách. Trả về bbox (xmin, ymin, xmax, ymax) theo m."""
     k = ty_le / 1000.0                       # 1 mm giấy = k mét
-    r = kv.KICH_THUOC_COT / 2
+    r = qc.KICH_THUOC_COT / 2
     pts = tuyen.toa_do()
     n_cot = len(pts)
 
-    # dây: từng khoảng cột, cắt ngắn ở mép ký hiệu để vòng tròn cột mới không bị gạch qua
+    # dây: từng khoảng cột, cắt ngắn ở mép ký hiệu để ký hiệu cột rỗng không bị gạch qua
     for i in range(1, n_cot):
         a, b = pts[i - 1], pts[i]
         L = math.dist(a, b)
@@ -149,37 +51,28 @@ def ve_tuyen(msp, tuyen: Tuyen, ty_le: int) -> tuple[float, float, float, float]
         cat = min(r * k, L / 3)
         p0 = (a[0] + ux * cat, a[1] + uy * cat)
         p1 = (b[0] - ux * cat, b[1] - uy * cat)
-        layer, lt, lw, _ = kv.NET_DAY.get(tuyen.cot[i].trang_thai_day, kv.NET_DAY["Xây mới"])
+        layer = qc.net_day(tuyen.cot[i].trang_thai_day)[0]
         msp.add_lwpolyline([p0, p1], dxfattribs={
             "layer": layer, "linetype": "BYLAYER", "lineweight": -1})
-
-        # chiều dài khoảng cột: chữ ngang, phía phải tuyến (ngược phía số hiệu cột)
-        nx, ny = -uy, ux
-        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        s = f"{L:.0f}"
-        w, h = _hop_chu(s, "khoang_cot")
-        _chu(msp, s, _vi_tri_hop(mid, (-nx, -ny), kv.CACH_CHU_KC, w, h, k),
-             "khoang_cot", k, "DZ_KHOANG_COT")
+        qc.ve_khoang_cot(msp, L, a, b, (-uy, ux), k)
 
     for i, (c, p) in enumerate(zip(tuyen.cot, pts)):
-        msp.add_blockref(ten_block_cot(c.trang_thai, c.loai_cot), p, dxfattribs={
+        msp.add_blockref(qc.ten_block_cot(c), p, dxfattribs={
             "layer": "DZ_COT", "xscale": k, "yscale": k})
-        n = _phap_tuyen(pts, i)
-        w, h = _hop_chu(c.ten, "so_hieu_cot")
-        cach = kv.CACH_CHU_COT + (2 * r + 0.2 if c.trang_thai == "Thay mới" else 0)
-        ve_so_hieu_cot(msp, c.ten, _vi_tri_hop(p, n, cach, w, h, k), k)
+        qc.ve_nhan_cot(msp, c, p, phap_tuyen(pts, i), k)
+    qc.ve_ghi_chu_day(msp, tuyen, pts, k, day_mac_dinh)
 
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
-    pad = LE_CHU_MM * k
+    pad = qc.LE_CHU * k
     return min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad
 
 
-# ---------------- tỷ lệ & layout ----------------
-def chon_ty_le(du_an: DuAn, cao_gc: float = kt.CAO_GC) -> tuple[int, tuple[float, float, float, float]]:
+def chon_ty_le(du_an: DuAn, qc: QuyCach | None = None):
     """Chọn (tỷ lệ, vùng giấy đặt tuyến). Giữ tỷ lệ người dùng nếu tuyến vừa khung A3,
     ngược lại tăng lên tỷ lệ chuẩn kế tiếp."""
-    vung = kt.cac_vung_tuyen(cao_gc)
+    qc = qc or lay_quy_cach(du_an.thong_tin.quy_cach)
+    vung = qc.cac_vung_tuyen(du_an)
     pts = [p for t in du_an.tuyen for p in t.toa_do()]
     if not pts:
         return du_an.thong_tin.ty_le, vung[0]
@@ -187,7 +80,9 @@ def chon_ty_le(du_an: DuAn, cao_gc: float = kt.CAO_GC) -> tuple[int, tuple[float
     bh = max(p[1] for p in pts) - min(p[1] for p in pts)
 
     def can(v):
-        w, h = v[2] - v[0] - 2 * LE_CHU_MM, v[3] - v[1] - 2 * LE_CHU_MM
+        w, h = v[2] - v[0] - 2 * qc.LE_CHU, v[3] - v[1] - 2 * qc.LE_CHU
+        if w <= 0 or h <= 0:
+            return math.inf
         return max(bw / w, bh / h) * 1000           # mẫu số tỷ lệ tối thiểu
 
     v_tot = min(vung, key=can)
@@ -201,31 +96,22 @@ def chon_ty_le(du_an: DuAn, cao_gc: float = kt.CAO_GC) -> tuple[int, tuple[float
     return int(math.ceil(c / 1000) * 1000), v_tot
 
 
-def _chu_giai(du_an: DuAn):
-    day = {c.trang_thai_day for t in du_an.tuyen for c in t.cot[1:]}
-    cot = {c.trang_thai for t in du_an.tuyen for c in t.cot}
-    return kt.chu_giai_mac_dinh(du_an.thong_tin.cap_dien_ap, day, cot)
-
-
-def ve_layout_a3(doc, du_an: DuAn, ty_le: int, bbox_tuyen, vung, chu_giai) -> None:
+def ve_layout_a3(doc, du_an: DuAn, ty_le: int, bbox_tuyen, vung, qc: QuyCach, cong_ty: dict) -> None:
     """Layout A3: khung, khung tên, ghi chú, viewport nhìn vào tuyến."""
-    blk_kt = kt.tao_block_khung_ten(doc)
-    blk_gc = kt.tao_block_ghi_chu(doc, chu_giai, kv.NET_DAY)
-
     doc.layouts.rename("Layout1", "A3_MAT_BANG")
     lay = doc.layouts.get("A3_MAT_BANG")
     # Trang in sẵn: DWG To PDF, A3 tràn lề, tỷ lệ 1:1, in đen trắng theo độ dày nét
-    lay.page_setup(size=kt.KHO, margins=(0, 0, 0, 0), units="mm", scale=(1, 1),
+    lay.page_setup(size=qc.KHO, margins=(0, 0, 0, 0), units="mm", scale=(1, 1),
                    name=TRANG_IN[0], device=TRANG_IN[1])
     ps = lay.dxf_layout.dxf
     ps.current_style_sheet = TRANG_IN[2]
     ps.plot_layout_flags = 16 | 32 | 128      # tỷ lệ chuẩn, theo plot style, in độ dày nét
-    W, H = kt.KHO
+    W, H = qc.KHO
     lay.add_lwpolyline([(0, 0), (W, 0), (W, H), (0, H)], close=True,
                        dxfattribs={"layer": "KHUNG_TEN", "lineweight": 13})
-    x0, y0, x1, y1 = kt.vung_ve()
+    x0, y0, x1, y1 = qc.vung_ve()
     lay.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], close=True,
-                       dxfattribs={"layer": "KHUNG_TEN", "lineweight": kt.LW_DAY})
+                       dxfattribs={"layer": "KHUNG_TEN", "lineweight": qc.LW_KHUNG})
 
     # viewport phủ khung trong; tâm tuyến đặt vào giữa vùng dành cho tuyến
     k = ty_le / 1000.0
@@ -239,49 +125,47 @@ def ve_layout_a3(doc, du_an: DuAn, ty_le: int, bbox_tuyen, vung, chu_giai) -> No
                           dxfattribs={"layer": "VIEWPORT"})
     vp.dxf.flags |= 16384        # khóa tỷ lệ viewport (Display Locked)
 
-    ten_bv = f"MẶT BẰNG TUYẾN ĐƯỜNG DÂY {du_an.thong_tin.cap_dien_ap}".strip()
-    ref = lay.add_blockref(blk_kt, (x1, y0), dxfattribs={"layer": "KHUNG_TEN"})
-    ref.add_auto_attribs(kt.gia_tri_khung_ten(du_an.thong_tin, ten_bv, ty_le))
-    ref = lay.add_blockref(blk_gc, (x1, y0 + kt.CAO_KT), dxfattribs={"layer": "KHUNG_TEN"})
-    ref.add_auto_attribs({"GHI_CHU_1": "", "GHI_CHU_2": ""})
+    qc.ve_khung(doc, lay, du_an, ty_le, cong_ty)
 
 
-def tao_ban_ve(du_an: DuAn) -> tuple["ezdxf.document.Drawing", int]:
-    """Trả về (bản vẽ, tỷ lệ thực dùng)."""
+def tao_ban_ve(du_an: DuAn, cong_ty: dict | None = None) -> tuple["ezdxf.document.Drawing", int]:
+    """Trả về (bản vẽ, tỷ lệ thực dùng). cong_ty: hồ sơ đơn vị thiết kế cho khung tên
+    (mặc định đọc templates/cong_ty.xlsx)."""
+    qc = lay_quy_cach(du_an.thong_tin.quy_cach)
+    cong_ty = doc_cong_ty() if cong_ty is None else cong_ty
     doc = ezdxf.new("R2013", setup=True)
     doc.units = ezdxf.units.M
     doc.header["$INSUNITS"] = 6
     doc.header["$LTSCALE"] = 1.0
     doc.header["$PSLTSCALE"] = 1          # nét đứt trong viewport tính theo mm giấy
     doc.header["$LWDISPLAY"] = 1
-    ten_lt, mau, mo_ta = kv.NET_AN
-    doc.linetypes.add(ten_lt, pattern=mau, description=mo_ta)
-    kt.tao_kieu_chu(doc)
-    for layer, lt, lw, mau_aci in kv.NET_DAY.values():
+    for ten_lt, mau, mo_ta in qc.NET_DUT:
+        doc.linetypes.add(ten_lt, pattern=mau, description=mo_ta)
+    tao_kieu_chu(doc)
+    for layer, lt, lw, mau_aci in dict.fromkeys(qc.NET_DAY.values()):
         doc.layers.add(layer, color=mau_aci, linetype=lt, lineweight=int(round(lw * 100)))
     for ten, (mau_aci, lw) in LAYER_KHAC.items():
         doc.layers.add(ten, color=mau_aci, lineweight=int(round(lw * 100)))
     vp_layer = doc.layers.add("VIEWPORT", color=8)
     vp_layer.dxf.plot = 0                 # không in khung viewport
-    _tao_block_ky_hieu(doc)
+    qc.tao_block_ky_hieu(doc)
 
     msp = doc.modelspace()
-    chu_giai = _chu_giai(du_an)
-    ty_le, vung = chon_ty_le(du_an, kt.cao_ghi_chu(chu_giai))
+    ty_le, vung = chon_ty_le(du_an, qc)
     bbox = None
     for t in du_an.tuyen:
         if not t.cot:
             continue
-        b = ve_tuyen(msp, t, ty_le)
+        b = ve_tuyen(msp, t, ty_le, qc, du_an.thong_tin.day_dan)
         bbox = b if bbox is None else (min(bbox[0], b[0]), min(bbox[1], b[1]),
                                        max(bbox[2], b[2]), max(bbox[3], b[3]))
-    ve_layout_a3(doc, du_an, ty_le, bbox or (0, 0, 1, 1), vung, chu_giai)
+    ve_layout_a3(doc, du_an, ty_le, bbox or (0, 0, 1, 1), vung, qc, cong_ty)
     return doc, ty_le
 
 
-def xuat_dxf(du_an: DuAn, path: str | Path) -> tuple[Path, int]:
+def xuat_dxf(du_an: DuAn, path: str | Path, cong_ty: dict | None = None) -> tuple[Path, int]:
     """Ghi DXF. Trả về (đường dẫn, tỷ lệ thực dùng)."""
-    doc, ty_le = tao_ban_ve(du_an)
+    doc, ty_le = tao_ban_ve(du_an, cong_ty)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(path)
     return Path(path), ty_le
@@ -330,7 +214,7 @@ def _ve_trang_a3(path_dxf: str | Path, path_out: str | Path, dpi: int) -> Path:
     _chuan_bi_phong_xem_truoc()
     if lay.name != "Model":
         _bu_net_dut_xem_truoc(doc, lay)
-    W, H = kt.KHO
+    W, H = KHO_A3
     fig = plt.figure(figsize=(W / 25.4, H / 25.4))
     ax = fig.add_axes([0, 0, 1, 1])
     cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.BLACK,

@@ -1,4 +1,5 @@
-"""Đọc file cấu hình quy tắc (templates/cau_hinh.xlsx).
+"""Đọc file cấu hình: quy tắc kiểm tra (templates/cau_hinh.xlsx) và
+hồ sơ đơn vị thiết kế cho khung tên (templates/cong_ty.xlsx).
 
 Kỹ sư tự sửa giá trị trong Excel, không cần sửa code.
 """
@@ -44,3 +45,51 @@ def doc_cau_hinh(path: Path = CAU_HINH_FILE) -> dict[str, float]:
         if row and row[0] in cfg and row[1] is not None:
             cfg[row[0]] = float(row[1])
     return cfg
+
+
+# ---------------- hồ sơ đơn vị thiết kế (khung tên) ----------------
+CONG_TY_FILE = TEMPLATES / "cong_ty.xlsx"
+SO_CHUC_DANH = 4
+# Tên pháp nhân lấy theo Giấy chứng nhận đăng ký doanh nghiệp; khi thay đổi đăng ký thì sửa
+# trong file Excel, không sửa code. Chức danh là GIẢ ĐỊNH theo bản vẽ mẫu – chỉnh theo thực tế.
+CONG_TY_MAC_DINH = {
+    "ten_cong_ty": "CÔNG TY CỔ PHẦN THIẾT BỊ PTM CARE",
+    "don_vi_cap_tren": "",
+    "chuc_danh": ["Giám đốc", "C.N.T.K", "C.T.T.K.Đ", "Kiểm tra"],
+    "ho_ten": ["", "", "", ""],
+}
+
+
+def tao_file_cong_ty(path: Path = CONG_TY_FILE, du_lieu: dict | None = None) -> Path:
+    d = du_lieu or CONG_TY_MAC_DINH
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "CongTy"
+    ws.append(["Mục", "Giá trị", "Ghi chú"])
+    ws.append(["Tên công ty", d["ten_cong_ty"], "Theo Giấy chứng nhận đăng ký doanh nghiệp"])
+    ws.append(["Đơn vị cấp trên", d["don_vi_cap_tren"], "Để trống nếu không có"])
+    for i in range(SO_CHUC_DANH):
+        ws.append([f"Chức danh {i + 1}", d["chuc_danh"][i],
+                   "C.N.T.K = chủ nhiệm thiết kế; C.T.T.K.Đ = chủ trì thiết kế điện" if i == 1 else ""])
+    for i in range(SO_CHUC_DANH):
+        ws.append([f"Họ tên {i + 1}", d["ho_ten"][i], "Để trống thì khung tên để trống" if i == 0 else ""])
+    for col, w in zip("ABC", (18, 44, 60)):
+        ws.column_dimensions[col].width = w
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path
+
+
+def doc_cong_ty(path: Path = CONG_TY_FILE) -> dict:
+    """Hồ sơ đơn vị thiết kế. Không có file -> rỗng (khung tên để trống)."""
+    if not Path(path).exists():
+        return {}
+    ws = load_workbook(path, data_only=True)["CongTy"]
+    gt = {str(r[0]).strip(): ("" if r[1] is None else str(r[1]).strip())
+          for r in ws.iter_rows(min_row=2, values_only=True) if r and r[0]}
+    return {
+        "ten_cong_ty": gt.get("Tên công ty", ""),
+        "don_vi_cap_tren": gt.get("Đơn vị cấp trên", ""),
+        "chuc_danh": [gt.get(f"Chức danh {i + 1}", "") for i in range(SO_CHUC_DANH)],
+        "ho_ten": [gt.get(f"Họ tên {i + 1}", "") for i in range(SO_CHUC_DANH)],
+    }

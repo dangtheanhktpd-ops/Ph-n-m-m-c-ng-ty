@@ -9,11 +9,18 @@ from ldcad.core.checks import kiem_tra
 from ldcad.core.config import MAC_DINH, doc_cau_hinh, tao_file_mac_dinh
 from ldcad.core.excel_io import LoiNhapLieu, doc_excel, ghi_excel
 from ldcad.core.models import Cot, Tuyen
-from ldcad.drawing import kieu_ve as kv
-from ldcad.drawing.plan import ten_block_cot, xuat_dxf, xuat_pdf, xuat_png
+from ldcad.drawing.plan import xuat_dxf, xuat_pdf, xuat_png
+from ldcad.drawing.quy_cach import DANH_SACH, lay_quy_cach
 from ldcad.tao_mau import du_an_mau
 
 CFG = {k: v[0] for k, v in MAC_DINH.items()}
+
+
+def mau_tb():
+    """Dự án mẫu thể hiện theo quy cách Thái Bình."""
+    da = du_an_mau()
+    da.thong_tin.quy_cach = "Thái Bình"
+    return da
 
 
 def o(attr: str, dong: int) -> str:
@@ -121,8 +128,8 @@ def test_vat_tu(tmp_path):
 
 # ---------- DXF ----------
 def test_dxf(tmp_path):
-    da = du_an_mau()
-    f, ty_le = xuat_dxf(da, tmp_path / "a.dxf")
+    da = mau_tb()
+    f, ty_le = xuat_dxf(da, tmp_path / "a.dxf", cong_ty={})
     assert ty_le == 2500                      # 1/2000 không vừa A3 -> tự tăng
     doc = ezdxf.readfile(f)
     msp = doc.modelspace()
@@ -137,8 +144,8 @@ def test_dxf(tmp_path):
 
 
 def test_khung_ten_a3(tmp_path):
-    da = du_an_mau()
-    f, ty_le = xuat_dxf(da, tmp_path / "a.dxf")
+    da = mau_tb()
+    f, ty_le = xuat_dxf(da, tmp_path / "a.dxf", cong_ty={})
     doc = ezdxf.readfile(f)
     assert "A3_MAT_BANG" in doc.layout_names()
     psp = doc.paperspace("A3_MAT_BANG")
@@ -159,7 +166,7 @@ def test_khung_ten_a3(tmp_path):
 def test_tuyen_vua_ty_le_nguoi_dung_giu_nguyen(tmp_path):
     t = tuyen_thang(100, 100)
     from ldcad.core.models import DuAn, ThongTin
-    _, ty_le = xuat_dxf(DuAn(ThongTin(ty_le=1000), [t]), tmp_path / "b.dxf")
+    _, ty_le = xuat_dxf(DuAn(ThongTin(ty_le=1000, quy_cach="Thái Bình"), [t]), tmp_path / "b.dxf")
     assert ty_le == 1000
 
 
@@ -208,8 +215,8 @@ def test_excel_tieu_de_linh_hoat_nfd_va_nan(tmp_path):
     ws = wb["Cot"]
     ws[o("goc_lai", 1)] = "Góc lái (độ)"                      # tiêu đề khác mẫu
     ws[o("chuc_nang", 3)] = unicodedata.normalize("NFD", "Đỡ")  # bộ gõ tổ hợp
-    assert wb["ThongTin"]["A12"].value == "Hướng đoạn đầu (độ)"
-    wb["ThongTin"]["B12"] = "10,5"                            # hướng đầu, dấu phẩy
+    dong = next(r[0].row for r in wb["ThongTin"].iter_rows() if r[0].value == "Hướng đoạn đầu (độ)")
+    wb["ThongTin"].cell(row=dong, column=2, value="10,5")     # hướng đầu, dấu phẩy
     wb.save(f)
     da = doc_excel(f)
     assert da.tuyen[0].cot[4].goc_lai == 30
@@ -231,14 +238,15 @@ def test_excel_file_hong(tmp_path):
 
 # ---------- thể hiện theo bản vẽ mẫu Điện lực ----------
 def test_ky_hieu_cot_theo_trang_thai():
-    assert ten_block_cot("Hiện có", "LT-12B") == "DZ_COT_HIEN_CO_TRON"
-    assert ten_block_cot("Hiện có", "2H7.5") == "DZ_COT_HIEN_CO_VUONG"
-    assert ten_block_cot("Xây mới", "H-8.5") == "DZ_COT_XAY_MOI"
-    assert ten_block_cot("Thay mới", "LT7.5") == "DZ_COT_THAY_MOI_TRON"
+    tb = lay_quy_cach("Thái Bình")
+    assert tb.ten_block_cot(Cot("1", "LT-12B", trang_thai="Hiện có")) == "DZ_COT_HIEN_CO_TRON"
+    assert tb.ten_block_cot(Cot("1", "2H7.5", trang_thai="Hiện có")) == "DZ_COT_HIEN_CO_VUONG"
+    assert tb.ten_block_cot(Cot("1", "H-8.5", trang_thai="Xây mới")) == "DZ_COT_XAY_MOI"
+    assert tb.ten_block_cot(Cot("1", "LT7.5", trang_thai="Thay mới")) == "DZ_COT_THAY_MOI_TRON"
 
 
 def test_net_day_va_co_chu(tmp_path):
-    f, ty_le = xuat_dxf(du_an_mau(), tmp_path / "a.dxf")
+    f, ty_le = xuat_dxf(mau_tb(), tmp_path / "a.dxf")
     doc = ezdxf.readfile(f)
     msp = doc.modelspace()
     k = ty_le / 1000
@@ -258,7 +266,7 @@ def test_net_day_va_co_chu(tmp_path):
 
 
 def test_chu_giai_theo_ban_mau(tmp_path):
-    f, _ = xuat_dxf(du_an_mau(), tmp_path / "a.dxf")
+    f, _ = xuat_dxf(mau_tb(), tmp_path / "a.dxf")
     doc = ezdxf.readfile(f)
     chu = {e.dxf.text for e in doc.blocks.get("KHUNG_GHI_CHU_A3").query("TEXT")}
     assert {"GHI CHÚ:", "- Đường dây 22KV hiện có", "- Đường dây 22KV sửa chữa",
@@ -297,3 +305,96 @@ def test_xuat_png_du_net(tmp_path):
     png = xuat_png(f, tmp_path / "a.png")
     w, h = Image.open(png).size
     assert w > 3000 and abs(w / h - 420 / 297) < 0.01
+
+
+# ---------- bộ quy cách Thái Nguyên + khung tên PTMC ----------
+def test_mac_dinh_la_thai_nguyen():
+    from ldcad.core.models import ThongTin
+    assert ThongTin().quy_cach == "Thái Nguyên" and set(DANH_SACH) == {"Thái Nguyên", "Thái Bình"}
+
+
+def test_tn_net_va_ky_hieu(tmp_path):
+    f, ty_le = xuat_dxf(du_an_mau(), tmp_path / "a.dxf")
+    doc = ezdxf.readfile(f)
+    msp = doc.modelspace()
+    assert len(doc.audit().errors) == 0
+    # dây hiện có nét liền; cải tạo + xây mới chung một lớp nét đứt (ngược bộ Thái Bình)
+    assert doc.layers.get("DZ_DAY_HIEN_CO").dxf.linetype == "CONTINUOUS"
+    assert doc.layers.get("DZ_DAY_CAI_TAO_XDM").dxf.linetype == "DZ_NET_DUT_TN"
+    assert len(msp.query('LWPOLYLINE[layer=="DZ_DAY_HIEN_CO"]')) == 2
+    assert len(msp.query('LWPOLYLINE[layer=="DZ_DAY_CAI_TAO_XDM"]')) == 7
+    ten = [e.dxf.name for e in msp.query("INSERT") if e.dxf.layer == "DZ_COT"]
+    assert ten.count("DZ_TN_COT_TRON_CU") == 3 and ten.count("DZ_TN_COT_VUONG_CU") == 1
+    assert ten.count("DZ_TN_COT_TRON_MOI") == 6          # gồm cả cột "Thay mới" = trồng mới
+
+
+def test_tn_nhan_cot_khoang_cot_ghi_chu_day(tmp_path):
+    f, ty_le = xuat_dxf(du_an_mau(), tmp_path / "a.dxf")
+    msp = ezdxf.readfile(f).modelspace()
+    k = ty_le / 1000
+    nhan = [e for e in msp.query("TEXT") if e.dxf.layer == "DZ_SO_HIEU_COT"]
+    chu = {e.dxf.text for e in nhan}
+    assert {"1", "5/1", "LT-12B", "H-8.5"} <= chu         # ô 2 tầng: số hiệu / loại cột, không tách phân số
+    assert all(e.dxf.height == pytest.approx(1.45 * k) for e in nhan)
+    o_nhan = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "DZ_SO_HIEU_COT"]
+    assert len(o_nhan) == 10 and all(e.closed for e in o_nhan)
+    kc = [e for e in msp.query("TEXT") if e.dxf.layer == "DZ_KHOANG_COT"]
+    assert {"95m", "135m"} <= {e.dxf.text for e in kc}
+    assert any(abs(e.dxf.rotation) > 1 for e in kc)       # chữ khoảng cột xoay dọc theo dây
+    gc = {e.dxf.text for e in msp.query("TEXT") if e.dxf.layer == "DZ_GHI_CHU_DAY"}
+    assert gc == {"Từ 1-:-3", "AC-50", "Từ 3-:-10", "AC70/11-XLPE"}
+
+
+def test_tn_khung_ten_ptmc(tmp_path):
+    from ldcad.core.config import CONG_TY_MAC_DINH
+    f, ty_le = xuat_dxf(du_an_mau(), tmp_path / "a.dxf", cong_ty=CONG_TY_MAC_DINH)
+    doc = ezdxf.readfile(f)
+    psp = doc.paperspace("A3_MAT_BANG")
+    kt = [e for e in psp.query("INSERT") if e.dxf.name == "KHUNG_TEN_TN_A3"]
+    assert len(kt) == 1
+    gt = {a.dxf.tag: a.dxf.text for a in kt[0].attribs}
+    assert gt["DON_VI"] == "CÔNG TY CỔ PHẦN THIẾT BỊ PTM CARE"
+    assert "DON_VI_CAP_TREN" not in gt                    # không có cấp trên -> tên công ty 1 dòng, căn giữa
+    assert gt["HANG_MUC"] == "PHẦN ĐƯỜNG DÂY TRUNG ÁP" and gt["TY_LE"] == f"1/{ty_le}"
+    assert [gt[f"CHUC_DANH_{i}"] for i in range(1, 5)] == ["Giám đốc", "C.N.T.K", "C.T.T.K.Đ", "Kiểm tra"]
+    for tag in ("HO_TEN_1", "HO_TEN_4", "GIAI_DOAN", "NAM", "KY_HIEU"):
+        assert gt[tag] == ""                              # chưa nhập -> để trống
+    assert len([e for e in psp.query("INSERT") if e.dxf.name == "KHUNG_GHI_CHU_TN_A3"]) == 1
+    chu = {e.dxf.text for e in doc.blocks.get("KHUNG_GHI_CHU_TN_A3").query("TEXT")}
+    assert {"Ghi Chú :", "TBA HIỆN CÓ", "CỘT BÊ TÔNG TẬN DỤNG / TRỒNG MỚI",
+            "ĐƯỜNG DÂY TRUNG ÁP HIỆN CÓ", "ĐƯỜNG DÂY TRUNG ÁP XÂY DỰNG MỚI"} <= chu
+
+
+def test_tn_ha_ap_ghi_chu_sat_khung_ten(tmp_path):
+    da = du_an_mau()
+    da.thong_tin.cap_dien_ap = "0,4 kV"
+    f, _ = xuat_dxf(da, tmp_path / "a.dxf")
+    doc = ezdxf.readfile(f)
+    psp = doc.paperspace("A3_MAT_BANG")
+    qc = lay_quy_cach("Thái Nguyên")
+    gc = [e for e in psp.query("INSERT") if e.dxf.name == "KHUNG_GHI_CHU_TN_A3"][0]
+    x1 = qc.vung_ve()[2]
+    assert gc.dxf.insert.x == pytest.approx(x1 - qc.RONG_KT - qc.RONG_GC)
+    chu = {e.dxf.text for e in doc.blocks.get("KHUNG_GHI_CHU_TN_A3").query("TEXT")}
+    assert "ĐƯỜNG DÂY CẢI TẠO, XÂY DỰNG MỚI" in chu
+    kt = [e for e in psp.query("INSERT") if e.dxf.name == "KHUNG_TEN_TN_A3"][0]
+    assert {a.dxf.tag: a.dxf.text for a in kt.attribs}["HANG_MUC"] == "PHẦN ĐƯỜNG DÂY HẠ ÁP"
+
+
+def test_quy_cach_la_bao_loi_va_excel_giu_truong_moi(tmp_path):
+    from ldcad.core.checks import kiem_tra_thong_tin
+    da = du_an_mau()
+    da.thong_tin.giai_doan, da.thong_tin.ten_ban_ve = "B.C.K.T.K.T", "MẶT BẰNG THỬ"
+    db = doc_excel(ghi_excel(da, tmp_path / "a.xlsx"))
+    assert db.thong_tin == da.thong_tin and db.tuyen[0].cot[1].day == "AC-50"
+    assert not kiem_tra_thong_tin(db.thong_tin)
+    db.thong_tin.quy_cach = "Hà Nội"
+    assert [c.muc for c in kiem_tra_thong_tin(db.thong_tin)] == ["Lỗi"]
+
+
+def test_ho_so_cong_ty(tmp_path):
+    from ldcad.core.config import doc_cong_ty, tao_file_cong_ty
+    ct = doc_cong_ty(tao_file_cong_ty(tmp_path / "ct.xlsx"))
+    assert ct["ten_cong_ty"] == "CÔNG TY CỔ PHẦN THIẾT BỊ PTM CARE"
+    assert ct["chuc_danh"][0] == "Giám đốc" and ct["ho_ten"] == ["", "", "", ""]
+    assert doc_cong_ty(tmp_path / "khong_co.xlsx") == {}

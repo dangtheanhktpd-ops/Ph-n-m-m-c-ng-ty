@@ -26,6 +26,7 @@ COT_EXCEL = [
     ("Chức năng", "chuc_nang", 13),
     ("Trạng thái cột", "trang_thai", 13),
     ("Trạng thái dây (từ cột trước)", "trang_thai_day", 16),
+    ("Dây (từ cột trước)", "day", 14),
     ("Khoảng cột (m)", "khoang_cot", 15),
     ("Góc lái (độ, + phải / - trái)", "goc_lai", 16),
     ("X - Bắc (m)", "x", 13),
@@ -43,6 +44,7 @@ BI_DANH = {
     "chuc_nang": ("chức năng",),
     "trang_thai": ("trạng thái cột",),
     "trang_thai_day": ("trạng thái dây",),
+    "day": ("dây", "loại dây", "dây dẫn"),
     "khoang_cot": ("khoảng cột", "kc"),
     "goc_lai": ("góc lái",),
     "x": ("x",),
@@ -65,6 +67,10 @@ THONG_TIN_EXCEL = [
     ("Đơn vị thiết kế", "don_vi_thiet_ke"),
     ("Thời gian", "thoi_gian"),
     ("Bản vẽ số", "so_ban_ve"),
+    ("Quy cách Điện lực", "quy_cach"),
+    ("Giai đoạn", "giai_doan"),
+    ("Tên bản vẽ", "ten_ban_ve"),
+    ("Hạng mục", "hang_muc"),
 ]
 TUYEN_EXCEL = [("Tên tuyến", "ten"), ("Hướng đoạn đầu (độ)", "huong_dau")]
 

@@ -14,16 +14,16 @@ from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPainter, QPen, QPolyg
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFormLayout, QGraphicsScene, QGraphicsView,
     QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
-    QMessageBox, QPushButton, QSpinBox, QSplitter, QStyledItemDelegate, QTableWidget,
+    QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter, QStyledItemDelegate, QTableWidget,
     QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..core.bom import ghi_bang_vat_tu
-from ..core.checks import kiem_tra
-from ..core.config import doc_cau_hinh
+from ..core.checks import kiem_tra, kiem_tra_thong_tin
+from ..core.config import doc_cau_hinh, doc_cong_ty
 from ..core.excel_io import COT_EXCEL, SO_HOC, LoiNhapLieu, chuan_hoa, doc_excel, doc_so, ghi_excel
 from ..core.models import CHUC_NANG, TRANG_THAI_COT, TRANG_THAI_DAY, Cot, DuAn, ThongTin, Tuyen
-from ..drawing import kieu_ve as kv
+from ..drawing.quy_cach import DANH_SACH, MAC_DINH, lay_quy_cach
 from ..drawing.plan import xuat_dxf, xuat_pdf
 
 COT_CHUC_NANG = [a for _, a, _ in COT_EXCEL].index("chuc_nang")
@@ -70,7 +70,8 @@ class XemTruoc(QGraphicsView):
         self.scale(f, f)
         self._tu_khop = False
 
-    def ve(self, tuyen: Tuyen, chon: int = -1, loi_cot: set[str] = frozenset()):
+    def ve(self, tuyen: Tuyen, chon: int = -1, loi_cot: set[str] = frozenset(), quy_cach: str = ""):
+        qc = lay_quy_cach(quy_cach if quy_cach in DANH_SACH else MAC_DINH)
         sc = self.scene()
         sc.clear()
         if len(tuyen.cot) < 1:
@@ -86,7 +87,7 @@ class XemTruoc(QGraphicsView):
         h = span * 0.014
         sc.addPolygon(QPolygonF(pts), QPen(Qt.NoPen))  # để bbox
         for i in range(len(pts) - 1):
-            _, lt, lw, _ = kv.NET_DAY.get(tuyen.cot[i + 1].trang_thai_day, kv.NET_DAY["Xây mới"])
+            _, lt, lw, _ = qc.net_day(tuyen.cot[i + 1].trang_thai_day)
             but = QPen(QColor("black"))
             but.setCosmetic(True)
             but.setWidthF(1 + lw * 4)               # dày theo độ dày nét in
@@ -105,16 +106,15 @@ class XemTruoc(QGraphicsView):
             if i == chon:
                 sc.addEllipse(p.x() - r * 2.5, p.y() - r * 2.5, r * 5, r * 5,
                               QPen(QColor("#ff9900"), 0), QBrush(QColor(255, 153, 0, 80)))
-            # ký hiệu như bản vẽ: ● ■ hiện có, ○ xây mới, cột cũ + ○ khi thay mới
-            if c.trang_thai in ("Hiện có", "Thay mới"):
-                if kv.la_cot_vuong(c.loai_cot):
-                    sc.addRect(p.x() - r, p.y() - r, 2 * r, 2 * r, pen, QBrush(mau))
-                else:
-                    sc.addEllipse(p.x() - r, p.y() - r, 2 * r, 2 * r, pen, QBrush(mau))
-                if c.trang_thai == "Thay mới":
-                    sc.addEllipse(p.x() - r * .8, p.y() - r * 3, r * 1.6, r * 1.6, pen, QBrush(QColor("white")))
+            # ký hiệu theo bộ quy cách đang chọn (vuông/tròn, đặc/rỗng, kèm vòng cột mới)
+            vuong, dac, kem_moi = qc.kieu_cot(c)
+            to = QBrush(mau) if dac else QBrush(QColor("white"))
+            if vuong:
+                sc.addRect(p.x() - r, p.y() - r, 2 * r, 2 * r, pen, to)
             else:
-                sc.addEllipse(p.x() - r, p.y() - r, 2 * r, 2 * r, pen, QBrush(QColor("white")))
+                sc.addEllipse(p.x() - r, p.y() - r, 2 * r, 2 * r, pen, to)
+            if kem_moi:
+                sc.addEllipse(p.x() - r * .8, p.y() - r * 3, r * 1.6, r * 1.6, pen, QBrush(QColor("white")))
             t = sc.addSimpleText(c.ten)
             t.setFont(QFont("Arial", 1))
             t.setScale(h * 1.2)
@@ -168,33 +168,53 @@ class CuaSoChinh(QMainWindow):
         for nhan, attr in (("Công trình", "ten_cong_trinh"), ("Địa điểm", "dia_diem"),
                            ("Cấp điện áp", "cap_dien_ap"), ("Dây dẫn", "day_dan"),
                            ("Đơn vị cấp trên", "don_vi_cap_tren"), ("Đơn vị TK", "don_vi_thiet_ke"),
-                           ("Thời gian", "thoi_gian"), ("Bản vẽ số", "so_ban_ve")):
+                           ("Thời gian / năm", "thoi_gian"), ("Ký hiệu bản vẽ", "so_ban_ve"),
+                           ("Giai đoạn", "giai_doan"), ("Tên bản vẽ", "ten_ban_ve")):
             o = QLineEdit()
             o.textEdited.connect(self._hen_cap_nhat)
             self.o_tt[attr] = o
             form.addRow(nhan, o)
         self.o_so_pha = QSpinBox(minimum=1, maximum=4)
         self.o_ty_le = QSpinBox(minimum=100, maximum=50000, singleStep=500)
+        self.o_quy_cach = QComboBox()
+        self.o_quy_cach.addItems(DANH_SACH)
+        self.o_quy_cach.setToolTip("Cách thể hiện bản vẽ (nét, ký hiệu, nhãn cột, khung tên) theo từng Điện lực")
+        self.o_quy_cach.currentTextChanged.connect(self._hen_cap_nhat)
         self.o_huong = QLineEdit()
         for o in (self.o_so_pha, self.o_ty_le):
             o.valueChanged.connect(self._hen_cap_nhat)
         self.o_huong.textEdited.connect(self._hen_cap_nhat)
         form.addRow("Số pha", self.o_so_pha)
         form.addRow("Tỷ lệ 1:", self.o_ty_le)
+        form.insertRow(0, "Quy cách ĐL", self.o_quy_cach)
         form.addRow("Hướng đầu (°)", self.o_huong)
         nhom_tt = QGroupBox("Thông tin dự án")
         nhom_tt.setLayout(form)
 
-        trai = QWidget()
-        lt = QVBoxLayout(trai)
-        lt.addWidget(QLabel("<b>Cây dự án</b>"))
-        lt.addWidget(self.cay, 1)
-        lt.addWidget(nhom_tt)
+        # tên đơn vị để trống thì khung tên lấy theo hồ sơ công ty (templates/cong_ty.xlsx)
+        ct = doc_cong_ty()
+        self.o_tt["don_vi_thiet_ke"].setPlaceholderText(ct.get("ten_cong_ty", ""))
+        self.o_tt["don_vi_cap_tren"].setPlaceholderText(ct.get("don_vi_cap_tren", ""))
+        self.o_tt["ten_ban_ve"].setPlaceholderText("(tự đặt)")
+
+        khung_cay = QWidget()
+        lc = QVBoxLayout(khung_cay)
+        lc.setContentsMargins(0, 0, 0, 0)
+        lc.addWidget(QLabel("<b>Cây dự án</b>"))
+        lc.addWidget(self.cay, 1)
+        cuon = QScrollArea()                       # thông tin dài -> cuộn, không ép cây dự án
+        cuon.setWidgetResizable(True)
+        cuon.setFrameShape(QScrollArea.NoFrame)
+        cuon.setWidget(nhom_tt)
+        trai = QSplitter(Qt.Vertical)
+        trai.addWidget(khung_cay)
+        trai.addWidget(cuon)
+        trai.setSizes([250, 330])
 
         # giữa: bảng
         self.bang = QTableWidget(0, len(COT_EXCEL))
         ngan = {"Góc lái (độ, + phải / - trái)": "Góc lái (°)",
-                "Trạng thái dây (từ cột trước)": "Trạng thái dây"}
+                "Trạng thái dây (từ cột trước)": "Trạng thái dây", "Dây (từ cột trước)": "Loại dây"}
         self.bang.setHorizontalHeaderLabels([ngan.get(n, n) for n, _, _ in COT_EXCEL])
         self.bang.horizontalHeaderItem(COT_GOC).setToolTip("+ lái phải, - lái trái")
         self.bang.horizontalHeaderItem([a for _, a, _ in COT_EXCEL].index("trang_thai_day")).setToolTip(
@@ -292,6 +312,9 @@ class CuaSoChinh(QMainWindow):
             o.setText(str(getattr(tt, attr)))
         self.o_so_pha.setValue(tt.so_pha)
         self.o_ty_le.setValue(tt.ty_le)
+        self._quy_cach_la = "" if tt.quy_cach in DANH_SACH else tt.quy_cach
+        self.o_quy_cach.setCurrentText(tt.quy_cach if tt.quy_cach in DANH_SACH else MAC_DINH)
+        self._hang_muc = tt.hang_muc
         t = du_an.tuyen[0] if du_an.tuyen else Tuyen()
         self.ten_tuyen = t.ten
         self.o_huong.setText(dinh_dang_so(t.huong_dau))
@@ -339,7 +362,8 @@ class CuaSoChinh(QMainWindow):
             d["chuc_nang"] = d["chuc_nang"] or "Đỡ"
             ds.append(Cot(**d))
         tt = ThongTin(**{a: o.text() for a, o in self.o_tt.items()},
-                      so_pha=self.o_so_pha.value(), ty_le=self.o_ty_le.value())
+                      so_pha=self.o_so_pha.value(), ty_le=self.o_ty_le.value(),
+                      quy_cach=self.o_quy_cach.currentText(), hang_muc=getattr(self, "_hang_muc", ""))
         try:
             huong = doc_so(self.o_huong.text(), "Hướng đoạn đầu") or 0.0
         except LoiNhapLieu as e:
@@ -355,8 +379,13 @@ class CuaSoChinh(QMainWindow):
     def cap_nhat(self):
         du_an, loi = self.du_an()
         t = du_an.tuyen[0]
-        cbs = kiem_tra(t, self.cfg)
+        cbs = kiem_tra_thong_tin(du_an.thong_tin) + kiem_tra(t, self.cfg)
         self.ds_canh_bao.clear()
+        if getattr(self, "_quy_cach_la", ""):
+            it = QListWidgetItem(f"[Khi đọc file] Quy cách '{self._quy_cach_la}' chưa có – "
+                                 f"đang dùng '{self.o_quy_cach.currentText()}'")
+            it.setForeground(QColor("#b36b00"))
+            self.ds_canh_bao.addItem(it)
         self._loi_cot = {c.cot for c in cbs if c.cot}
         for s in getattr(self, "_canh_bao_nhap", []):
             it = QListWidgetItem(f"[Khi đọc file] {s}")
@@ -386,7 +415,7 @@ class CuaSoChinh(QMainWindow):
     def _ve(self, dong: int, tuyen: Tuyen | None = None):
         if tuyen is None:
             tuyen = self.du_an()[0].tuyen[0]
-        self.xem.ve(tuyen, dong, getattr(self, "_loi_cot", set()))
+        self.xem.ve(tuyen, dong, getattr(self, "_loi_cot", set()), self.o_quy_cach.currentText())
 
     def _cap_nhat_cay(self, du_an: DuAn):
         self.cay.clear()

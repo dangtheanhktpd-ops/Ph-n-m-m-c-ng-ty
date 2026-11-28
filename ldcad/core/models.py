@@ -26,6 +26,7 @@ class Cot:
     ghi_chu: str = ""
     trang_thai: str = "Xây mới"       # trạng thái cột, một trong TRANG_THAI_COT
     trang_thai_day: str = "Xây mới"   # đoạn dây từ cột trước tới cột này, một trong TRANG_THAI_DAY
+    day: str = ""                     # loại dây của đoạn đó, vd "VX-4x120"; trống = dây dẫn chung của dự án
 
 
 @dataclass
@@ -97,7 +98,11 @@ class ThongTin:
     don_vi_thiet_ke: str = ""
     don_vi_cap_tren: str = ""
     thoi_gian: str = ""           # vd "2/2025"
-    so_ban_ve: str = ""           # BVS
+    so_ban_ve: str = ""           # BVS / ký hiệu bản vẽ, vd "2025-CQT-KVPY-BS-01"
+    quy_cach: str = "Thái Nguyên" # bộ quy cách thể hiện theo Điện lực (xem drawing/quy_cach)
+    giai_doan: str = ""           # vd "B.C.K.T.K.T", "T.K.B.V.T.C"
+    ten_ban_ve: str = ""          # trống = phần mềm tự đặt
+    hang_muc: str = ""            # vd "PHẦN ĐƯỜNG DÂY TRUNG ÁP"; trống = tự suy từ cấp điện áp
 
 
 @dataclass
