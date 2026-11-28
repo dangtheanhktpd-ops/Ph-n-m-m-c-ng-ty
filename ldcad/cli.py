@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .core.bom import ghi_bang_vat_tu
 from .core.checks import kiem_tra, kiem_tra_thong_tin
-from .core.config import doc_cau_hinh
+from .core.config import doc_cau_hinh, doc_cong_ty
 from .core.excel_io import LoiNhapLieu, doc_excel
 from .drawing.plan import xuat_dxf, xuat_pdf, xuat_png
 
@@ -28,6 +28,9 @@ def main(argv=None) -> int:
     for s in du_an.canh_bao_nhap:
         print(f"[Khi đọc file] {s}")
     cfg = doc_cau_hinh()
+    loi_ct = doc_cong_ty().get("_loi")
+    if loi_ct:
+        print(f"[Cảnh báo] {loi_ct} – khung tên để trống tên đơn vị")
     co_loi = False
     for cb in kiem_tra_thong_tin(du_an.thong_tin):
         print(cb)

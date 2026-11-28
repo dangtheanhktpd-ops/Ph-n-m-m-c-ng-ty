@@ -17,7 +17,7 @@ import ezdxf
 from ..core.config import doc_cong_ty
 from ..core.models import DuAn, Tuyen
 from .quy_cach import QuyCach, lay_quy_cach
-from .quy_cach.chung import KHO_A3, phap_tuyen, tao_kieu_chu
+from .quy_cach.chung import KHO_A3, huong_nhan, tao_kieu_chu
 
 # layer chung: tên -> (màu ACI, độ dày nét mm)
 LAYER_KHAC = {
@@ -35,11 +35,13 @@ TY_LE_CHUAN = [200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000]
 
 
 def ve_tuyen(msp, tuyen: Tuyen, ty_le: int, qc: QuyCach, day_mac_dinh: str = ""):
-    """Vẽ một tuyến vào modelspace theo bộ quy cách. Trả về bbox (xmin, ymin, xmax, ymax) theo m."""
+    """Vẽ một tuyến vào modelspace theo bộ quy cách.
+    Trả về hình bao (xmin, ymin, xmax, ymax – mét) của tuyến KỂ CẢ nhãn cột, chữ, ghi chú dây."""
     k = ty_le / 1000.0                       # 1 mm giấy = k mét
     r = qc.KICH_THUOC_COT / 2
     pts = tuyen.toa_do()
     n_cot = len(pts)
+    vat_can: list[tuple[float, float, float, float]] = []    # hình bao các nhãn đã đặt
 
     # dây: từng khoảng cột, cắt ngắn ở mép ký hiệu để ký hiệu cột rỗng không bị gạch qua
     for i in range(1, n_cot):
@@ -54,18 +56,20 @@ def ve_tuyen(msp, tuyen: Tuyen, ty_le: int, qc: QuyCach, day_mac_dinh: str = "")
         layer = qc.net_day(tuyen.cot[i].trang_thai_day)[0]
         msp.add_lwpolyline([p0, p1], dxfattribs={
             "layer": layer, "linetype": "BYLAYER", "lineweight": -1})
-        qc.ve_khoang_cot(msp, L, a, b, (-uy, ux), k)
+        qc.ve_khoang_cot(msp, L, a, b, (-uy, ux), k, vat_can)
 
     for i, (c, p) in enumerate(zip(tuyen.cot, pts)):
         msp.add_blockref(qc.ten_block_cot(c), p, dxfattribs={
             "layer": "DZ_COT", "xscale": k, "yscale": k})
-        qc.ve_nhan_cot(msp, c, p, phap_tuyen(pts, i), k)
-    qc.ve_ghi_chu_day(msp, tuyen, pts, k, day_mac_dinh)
+        qc.ve_nhan_cot(msp, c, p, huong_nhan(pts, i), k, vat_can)
+    qc.ve_ghi_chu_day(msp, tuyen, pts, k, day_mac_dinh, vat_can)
 
+    le = 3 * r * k                           # ký hiệu cột (kể cả cột thay mới) + khe hở
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
-    pad = qc.LE_CHU * k
-    return min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad
+    hop = [(min(xs) - le, min(ys) - le, max(xs) + le, max(ys) + le)] + vat_can
+    return (min(h[0] for h in hop), min(h[1] for h in hop),
+            max(h[2] for h in hop), max(h[3] for h in hop))
 
 
 def chon_ty_le(du_an: DuAn, qc: QuyCach | None = None):
@@ -128,11 +132,11 @@ def ve_layout_a3(doc, du_an: DuAn, ty_le: int, bbox_tuyen, vung, qc: QuyCach, co
     qc.ve_khung(doc, lay, du_an, ty_le, cong_ty)
 
 
-def tao_ban_ve(du_an: DuAn, cong_ty: dict | None = None) -> tuple["ezdxf.document.Drawing", int]:
-    """Trả về (bản vẽ, tỷ lệ thực dùng). cong_ty: hồ sơ đơn vị thiết kế cho khung tên
-    (mặc định đọc templates/cong_ty.xlsx)."""
-    qc = lay_quy_cach(du_an.thong_tin.quy_cach)
-    cong_ty = doc_cong_ty() if cong_ty is None else cong_ty
+LE_GIAY = 2.0            # khe hở giữa hình bao tuyến và mép vùng đặt tuyến (mm giấy)
+
+
+def _dung_model(du_an: DuAn, qc: QuyCach, ty_le: int):
+    """Tạo bản vẽ, vẽ các tuyến vào Model ở tỷ lệ cho trước. Trả về (doc, hình bao thật theo mét)."""
     doc = ezdxf.new("R2013", setup=True)
     doc.units = ezdxf.units.M
     doc.header["$INSUNITS"] = 6
@@ -151,7 +155,6 @@ def tao_ban_ve(du_an: DuAn, cong_ty: dict | None = None) -> tuple["ezdxf.documen
     qc.tao_block_ky_hieu(doc)
 
     msp = doc.modelspace()
-    ty_le, vung = chon_ty_le(du_an, qc)
     bbox = None
     for t in du_an.tuyen:
         if not t.cot:
@@ -159,6 +162,37 @@ def tao_ban_ve(du_an: DuAn, cong_ty: dict | None = None) -> tuple["ezdxf.documen
         b = ve_tuyen(msp, t, ty_le, qc, du_an.thong_tin.day_dan)
         bbox = b if bbox is None else (min(bbox[0], b[0]), min(bbox[1], b[1]),
                                        max(bbox[2], b[2]), max(bbox[3], b[3]))
+    return doc, bbox
+
+
+def _vung_vua(bbox, ty_le: int, cac_vung):
+    """Vùng giấy đầu tiên chứa vừa hình bao tuyến ở tỷ lệ này (None nếu không vùng nào vừa)."""
+    k = ty_le / 1000.0
+    w, h = (bbox[2] - bbox[0]) / k + 2 * LE_GIAY, (bbox[3] - bbox[1]) / k + 2 * LE_GIAY
+    return next((v for v in cac_vung if w <= v[2] - v[0] and h <= v[3] - v[1]), None)
+
+
+def tao_ban_ve(du_an: DuAn, cong_ty: dict | None = None) -> tuple["ezdxf.document.Drawing", int]:
+    """Trả về (bản vẽ, tỷ lệ thực dùng). cong_ty: hồ sơ đơn vị thiết kế cho khung tên
+    (mặc định đọc templates/cong_ty.xlsx).
+
+    Tỷ lệ: bắt đầu từ ước lượng theo vị trí cột, vẽ thử, đo hình bao THẬT (kể cả nhãn cột và
+    ghi chú dây); chưa vừa vùng đặt tuyến thì tăng lên tỷ lệ chuẩn kế tiếp và vẽ lại – để không
+    có chữ nào nằm đè khung tên, ô ghi chú hay tràn ra ngoài khung."""
+    qc = lay_quy_cach(du_an.thong_tin.quy_cach)
+    cong_ty = doc_cong_ty() if cong_ty is None else cong_ty
+    cac_vung = qc.cac_vung_tuyen(du_an)
+    ty_le, vung = chon_ty_le(du_an, qc)
+    for _ in range(len(TY_LE_CHUAN) + 2):
+        doc, bbox = _dung_model(du_an, qc, ty_le)
+        if bbox is None:
+            break
+        vua = _vung_vua(bbox, ty_le, cac_vung)
+        if vua is not None:
+            vung = vua
+            break
+        lon_hon = [t for t in TY_LE_CHUAN if t > ty_le]
+        ty_le = lon_hon[0] if lon_hon else ty_le * 2
     ve_layout_a3(doc, du_an, ty_le, bbox or (0, 0, 1, 1), vung, qc, cong_ty)
     return doc, ty_le
 

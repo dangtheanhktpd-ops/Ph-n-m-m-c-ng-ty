@@ -381,6 +381,11 @@ class CuaSoChinh(QMainWindow):
         t = du_an.tuyen[0]
         cbs = kiem_tra_thong_tin(du_an.thong_tin) + kiem_tra(t, self.cfg)
         self.ds_canh_bao.clear()
+        loi_ct = doc_cong_ty().get("_loi")
+        if loi_ct:
+            it = QListWidgetItem(f"[Cảnh báo] {loi_ct} – khung tên để trống tên đơn vị")
+            it.setForeground(QColor("#b36b00"))
+            self.ds_canh_bao.addItem(it)
         if getattr(self, "_quy_cach_la", ""):
             it = QListWidgetItem(f"[Khi đọc file] Quy cách '{self._quy_cach_la}' chưa có – "
                                  f"đang dùng '{self.o_quy_cach.currentText()}'")

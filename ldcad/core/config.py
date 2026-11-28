@@ -81,12 +81,16 @@ def tao_file_cong_ty(path: Path = CONG_TY_FILE, du_lieu: dict | None = None) -> 
 
 
 def doc_cong_ty(path: Path = CONG_TY_FILE) -> dict:
-    """Hồ sơ đơn vị thiết kế. Không có file -> rỗng (khung tên để trống)."""
+    """Hồ sơ đơn vị thiết kế. Không có file -> rỗng (khung tên để trống).
+    File hỏng / sai cấu trúc -> {"_loi": lý do}: khung tên để trống, phần mềm vẫn chạy và báo lỗi."""
     if not Path(path).exists():
         return {}
-    ws = load_workbook(path, data_only=True)["CongTy"]
-    gt = {str(r[0]).strip(): ("" if r[1] is None else str(r[1]).strip())
-          for r in ws.iter_rows(min_row=2, values_only=True) if r and r[0]}
+    try:
+        ws = load_workbook(path, data_only=True)["CongTy"]
+        gt = {str(r[0]).strip(): ("" if len(r) < 2 or r[1] is None else str(r[1]).strip())
+              for r in ws.iter_rows(min_row=2, values_only=True) if r and r[0]}
+    except Exception as e:  # noqa: BLE001 – file do người dùng sửa, lỗi nào cũng không được làm sập
+        return {"_loi": f"Không đọc được {Path(path).name} (cần sheet 'CongTy'): {e}"}
     return {
         "ten_cong_ty": gt.get("Tên công ty", ""),
         "don_vi_cap_tren": gt.get("Đơn vị cấp trên", ""),

@@ -102,17 +102,22 @@ def _khoa_tieu_de(s: str) -> str:
     return s.split(" - ")[0].strip()
 
 
-def _tim_cot(tieu_de: list[str]) -> dict[str, int]:
+def _tim_cot(tieu_de: list[str]) -> tuple[dict[str, int], list[str]]:
+    """(vị trí cột theo thuộc tính, các tiêu đề không nhận ra).
+    So khớp CHÍNH XÁC theo tên gọi (sau khi bỏ phần trong ngoặc), không phụ thuộc thứ tự cột –
+    để 'Dây néo' không bị đọc nhầm thành 'Dây'."""
     vi_tri: dict[str, int] = {}
+    la: list[str] = []
     for j, td in enumerate(tieu_de):
         k = _khoa_tieu_de(td)
         if not k:
             continue
-        for attr, ten_goi in BI_DANH.items():
-            if attr not in vi_tri and any(k == g or k.startswith(g + " ") for g in ten_goi):
-                vi_tri[attr] = j
-                break
-    return vi_tri
+        attr = next((a for a, ten_goi in BI_DANH.items() if k in ten_goi), None)
+        if attr is None or attr in vi_tri:
+            la.append(td)
+        else:
+            vi_tri[attr] = j
+    return vi_tri, la
 
 
 def doc_excel(path: str | Path) -> DuAn:
@@ -140,15 +145,18 @@ def doc_excel(path: str | Path) -> DuAn:
                 if v is None:
                     continue
                 v = type(cu)(v)
-            else:
-                v = "" if v is None else chuan_hoa(v)
+            else:                               # giữ xuống dòng (Alt+Enter) để người dùng tự ngắt dòng
+                v = "" if v is None else "\n".join(
+                    d for d in (chuan_hoa(x) for x in str(v).splitlines()) if d)
             setattr(obj, attr, v)
 
     ws = wb["Cot"]
     tieu_de = [chuan_hoa(c.value) if c.value is not None else "" for c in ws[1]]
-    vi_tri = _tim_cot(tieu_de)
+    vi_tri, la = _tim_cot(tieu_de)
     if "ten" not in vi_tri:
         raise LoiNhapLieu("Sheet 'Cot' thiếu cột 'Tên cột'")
+    for td in la:
+        canh_bao.append(f"Sheet 'Cot': không nhận ra cột '{td}' – bỏ qua")
     nhan_cot = {attr: nhan for nhan, attr, _ in COT_EXCEL}
     for attr in QUAN_TRONG:
         if attr not in vi_tri:

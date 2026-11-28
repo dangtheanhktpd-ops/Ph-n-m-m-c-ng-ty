@@ -88,7 +88,8 @@ def kiem_tra_thong_tin(thong_tin) -> list[CanhBao]:
     """Kiểm tra phần thông tin dự án (ngoài số liệu cột)."""
     from ..drawing.quy_cach import DANH_SACH
     kq = []
-    if (thong_tin.quy_cach or "").strip() not in DANH_SACH:
+    ten = (thong_tin.quy_cach or "").strip()
+    if ten and ten not in DANH_SACH:              # để trống = dùng quy cách mặc định
         kq.append(CanhBao("Lỗi", "", f"Quy cách Điện lực '{thong_tin.quy_cach}' chưa có "
                                      f"(đang có: {', '.join(DANH_SACH)})"))
     return kq

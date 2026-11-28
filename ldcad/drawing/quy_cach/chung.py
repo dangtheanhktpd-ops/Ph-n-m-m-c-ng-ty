@@ -55,9 +55,13 @@ def rong_chu(text: str, h: float, dam: bool = False, he_so: float = 1.0) -> floa
 
 
 def cap_dien_ap_kv(text: str) -> float | None:
-    """'22 kV' -> 22.0 ; '0,4kV' -> 0.4 ; không đọc được -> None."""
-    m = re.search(r"(\d+(?:[.,]\d+)?)", text or "")
-    return float(m.group(1).replace(",", ".")) if m else None
+    """'22 kV' -> 22.0 ; '0,4kV' -> 0.4 ; '380V' / '380/220 V' -> 0.38 ; không đọc được -> None.
+    Không ghi đơn vị thì hiểu là kV."""
+    m = re.search(r"(\d+(?:[.,]\d+)?)(?:\s*/\s*\d+(?:[.,]\d+)?)?\s*(kv|v)?", (text or "").lower())
+    if not m:
+        return None
+    u = float(m.group(1).replace(",", "."))
+    return u / 1000 if m.group(2) == "v" else u
 
 
 def nhom_dien_ap(text: str) -> str:
@@ -73,19 +77,26 @@ def chia_dong(text: str, so_dong: int, toi_da: int = 42, can_giua: bool = False)
     can_giua: dồn các dòng có chữ vào giữa theo chiều đứng."""
     if not text:
         return [""] * so_dong
-    if "\n" in text:
-        dong = [s.strip() for s in text.split("\n")]
-    else:
-        dong, hien = [], ""
+
+    def ngat(gioi_han):
+        kq, hien = [], ""
         for tu in text.split():
-            if hien and len(hien) + 1 + len(tu) > toi_da:
-                dong.append(hien)
+            if hien and len(hien) + 1 + len(tu) > gioi_han:
+                kq.append(hien)
                 hien = tu
             else:
                 hien = f"{hien} {tu}".strip()
-        dong.append(hien)
-    if len(dong) > so_dong:
-        dong = dong[:so_dong - 1] + [" ".join(dong[so_dong - 1:])]
+        return kq + [hien]
+
+    if "\n" in text:
+        dong = [s.strip() for s in text.split("\n")]
+        if len(dong) > so_dong:
+            dong = dong[:so_dong - 1] + [" ".join(dong[so_dong - 1:])]
+    else:
+        dong = ngat(toi_da)
+        while len(dong) > so_dong:           # chữ quá dài: chia đều ra các dòng, không dồn vào dòng cuối
+            toi_da += 4
+            dong = ngat(toi_da)
     dong = [d for d in dong if d]
     if can_giua:
         dong = [""] * ((so_dong - len(dong)) // 2) + dong
@@ -107,6 +118,53 @@ def phap_tuyen(pts, i):
     nx, ny = sum(v[0] for v in vs), sum(v[1] for v in vs)
     L = math.hypot(nx, ny)
     return (nx / L, ny / L) if L > 1e-9 else vs[0]
+
+
+def huong_nhan(pts, i):
+    """Hướng đặt nhãn cột: bên trái tuyến; tại góc lái gắt (> 45°) thì đặt ra PHÍA NGOÀI góc
+    để nhãn không nằm kẹp giữa hai đoạn dây."""
+    if 0 < i < len(pts) - 1:
+        a, p, b = pts[i - 1], pts[i], pts[i + 1]
+        l1, l2 = math.dist(a, p), math.dist(p, b)
+        if l1 > 0 and l2 > 0:
+            u1 = ((p[0] - a[0]) / l1, (p[1] - a[1]) / l1)
+            u2 = ((b[0] - p[0]) / l2, (b[1] - p[1]) / l2)
+            goc = math.degrees(math.acos(max(-1.0, min(1.0, u1[0] * u2[0] + u1[1] * u2[1]))))
+            ox, oy = u1[0] - u2[0], u1[1] - u2[1]
+            d = math.hypot(ox, oy)
+            if goc > 45 and d > 1e-9:
+                return (ox / d, oy / d)
+    return phap_tuyen(pts, i)
+
+
+def hcn_giao(a, b) -> bool:
+    """Hai hình chữ nhật (xmin, ymin, xmax, ymax) có chồng nhau không."""
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def doan_cat_hcn(p, q, r) -> bool:
+    """Đoạn thẳng p–q có đi qua hình chữ nhật r không (Liang–Barsky)."""
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    t0, t1 = 0.0, 1.0
+    for d, lo, hi in ((dx, r[0] - p[0], r[2] - p[0]), (dy, r[1] - p[1], r[3] - p[1])):
+        if abs(d) < 1e-12:
+            if lo > 0 or hi < 0:
+                return False
+        else:
+            ta, tb = lo / d, hi / d
+            if ta > tb:
+                ta, tb = tb, ta
+            t0, t1 = max(t0, ta), min(t1, tb)
+            if t0 > t1:
+                return False
+    return True
+
+
+def hop_xoay(tam, w, h, goc_do):
+    """Hình chữ nhật bao của hộp w×h xoay goc_do quanh tâm."""
+    c, s_ = abs(math.cos(math.radians(goc_do))), abs(math.sin(math.radians(goc_do)))
+    bw, bh = (w * c + h * s_) / 2, (w * s_ + h * c) / 2
+    return (tam[0] - bw, tam[1] - bh, tam[0] + bw, tam[1] + bh)
 
 
 def vi_tri_hop(p, n, cach, w, h, k):
@@ -172,14 +230,29 @@ class QuyCach:
         """(vuông?, tô đặc?, kèm vòng cột mới?) – cho khung xem trước trên giao diện."""
         raise NotImplementedError
 
-    def ve_nhan_cot(self, msp, cot, p, n, k: float) -> None:
+    # vat_can: danh sách hình chữ nhật (xmin, ymin, xmax, ymax – tọa độ model) của các nhãn đã đặt,
+    # để nhãn đặt sau né được nhãn đặt trước.
+    def ve_nhan_cot(self, msp, cot, p, n, k: float, vat_can: list) -> None:
         raise NotImplementedError
 
-    def ve_khoang_cot(self, msp, L: float, a, b, n_trai, k: float) -> None:
+    def ve_khoang_cot(self, msp, L: float, a, b, n_trai, k: float, vat_can: list) -> None:
         raise NotImplementedError
 
-    def ve_ghi_chu_day(self, msp, tuyen, pts, k: float, day_mac_dinh: str) -> None:
+    def ve_ghi_chu_day(self, msp, tuyen, pts, k: float, day_mac_dinh: str, vat_can: list) -> None:
         """Ghi chú dây theo đoạn (nếu Điện lực có thể hiện). Mặc định: không vẽ."""
+
+    # ---- khung tên: ép chữ vừa ô ----
+    def ep_vua_o(self, ref, gioi_han: dict[str, float], toi_thieu: float = 0.5) -> None:
+        """Chữ thuộc tính dài hơn bề rộng ô (mm) thì thu hẹp bề ngang chữ cho vừa ô."""
+        kieu = {a.dxf.tag: a for a in ref.attribs}
+        for tien_to, rong_o in gioi_han.items():
+            for tag, a in kieu.items():
+                if tag != tien_to and not (tag.startswith(tien_to) and tag[len(tien_to):].lstrip("_").isdigit()):
+                    continue
+                he_so = a.dxf.get("width", 1.0)
+                dai = rong_chu(a.dxf.text, a.dxf.height, a.dxf.style.endswith("DAM"), he_so)
+                if dai > rong_o:
+                    a.dxf.width = max(toi_thieu, he_so * rong_o / dai)
 
     # ---- tiện ích chữ ----
     def chu(self, khong_gian, text, pos, loai, k=1.0, layer="0", align=CL.MIDDLE_CENTER,

@@ -122,7 +122,9 @@ def test_vat_tu(tmp_path):
     da = du_an_mau()
     ds = {(n, t): sl for n, t, _, sl in lap_bang_vat_tu(da, CFG)}
     assert ds[("Cột", "LT-12B")] == 5 and ds[("Cột", "LT-12C")] == 4 and ds[("Cột", "H-8.5")] == 1
-    assert ds[("Dây dẫn", da.thong_tin.day_dan)] == pytest.approx(915 * 3 * 1.02, abs=0.1)
+    # dây tách theo loại dây từng khoảng cột: 2 khoảng đầu AC-50 (95 + 100 m), còn lại dây chung
+    assert ds[("Dây dẫn", "AC-50")] == pytest.approx(195 * 3 * 1.02, abs=0.1)
+    assert ds[("Dây dẫn", da.thong_tin.day_dan)] == pytest.approx(720 * 3 * 1.02, abs=0.1)
     ghi_bang_vat_tu(da, CFG, tmp_path / "vt.xlsx")
 
 
@@ -398,3 +400,132 @@ def test_ho_so_cong_ty(tmp_path):
     assert ct["ten_cong_ty"] == "CÔNG TY CỔ PHẦN THIẾT BỊ PTM CARE"
     assert ct["chuc_danh"][0] == "Giám đốc" and ct["ho_ten"] == ["", "", "", ""]
     assert doc_cong_ty(tmp_path / "khong_co.xlsx") == {}
+
+
+# ---------- các lỗi vòng soát code thứ hai ----------
+def test_tieu_de_day_neo_khong_bi_doc_thanh_day(tmp_path):
+    from openpyxl import Workbook
+    wb = Workbook()
+    wb.active.title = "Cot"
+    ws = wb["Cot"]
+    ws.append(["Tên cột", "Loại cột", "Chức năng", "Khoảng cột (m)", "Dây néo", "Loại dây"])
+    ws.append(["1", "LT10", "Néo cuối", None, "DN-12", None])
+    ws.append(["2", "LT10", "Néo cuối", 40, "DN-12", "VX-4x95"])
+    f = tmp_path / "a.xlsx"
+    wb.save(f)
+    da = doc_excel(f)
+    assert da.tuyen[0].cot[1].day == "VX-4x95"
+    assert any("Dây néo" in s for s in da.canh_bao_nhap)        # cột lạ được báo, không âm thầm bỏ
+
+
+def test_cap_dien_ap_don_vi_von():
+    from ldcad.drawing.quy_cach.chung import nhom_dien_ap
+    assert [nhom_dien_ap(t) for t in ("380V", "380/220 V", "0,4kV", "22 kV", "35", "110kV")] == \
+        ["HẠ ÁP", "HẠ ÁP", "HẠ ÁP", "TRUNG ÁP", "TRUNG ÁP", "CAO ÁP"]
+
+
+def test_quy_cach_trong_dung_mac_dinh():
+    from ldcad.core.checks import kiem_tra_thong_tin
+    from ldcad.core.models import ThongTin
+    assert not kiem_tra_thong_tin(ThongTin(quy_cach=""))
+    assert lay_quy_cach("").ten == "Thái Nguyên"
+
+
+def test_ho_so_cong_ty_hong_khong_lam_sap(tmp_path):
+    from openpyxl import Workbook
+    from ldcad.core.config import doc_cong_ty
+    wb = Workbook()
+    wb.active.title = "SaiTen"
+    f = tmp_path / "ct.xlsx"
+    wb.save(f)
+    ct = doc_cong_ty(f)
+    assert "_loi" in ct
+    xuat_dxf(du_an_mau(), tmp_path / "a.dxf", cong_ty=ct)      # vẫn xuất được, khung tên để trống
+
+
+def test_chu_dai_duoc_ep_vua_o_khung_ten(tmp_path):
+    from ldcad.drawing.quy_cach.chung import rong_chu
+    qc = lay_quy_cach("Thái Nguyên")
+    ct = {"ten_cong_ty": "CÔNG TY CỔ PHẦN THIẾT BỊ PTM CARE", "chuc_danh": ["Giám đốc"] * 4,
+          "ho_ten": ["Nguyễn Thị Phương Thảo Nguyên"] * 4}
+    da = du_an_mau()
+    da.thong_tin.ten_cong_trinh = "Xây dựng, cải tạo nâng cao năng lực vận hành lưới điện " * 4
+    f, _ = xuat_dxf(da, tmp_path / "a.dxf", cong_ty=ct)
+    kt = [e for e in ezdxf.readfile(f).paperspace("A3_MAT_BANG").query("INSERT")
+          if e.dxf.name == "KHUNG_TEN_TN_A3"][0]
+    for a in kt.attribs:
+        if a.dxf.tag.startswith("HO_TEN"):
+            dai = rong_chu(a.dxf.text, a.dxf.height, False, a.dxf.get("width", 1.0))
+            assert dai <= qc.COT_TRAI[1] - 2 + 0.01              # không tràn sang ô chữ ký
+    ct_dong = [a.dxf.text for a in kt.attribs if a.dxf.tag.startswith("CONG_TRINH")]
+    assert all(ct_dong) and max(map(len, ct_dong)) < 1.5 * min(map(len, ct_dong))   # chia đều 3 dòng
+
+
+def test_xuong_dong_trong_excel_duoc_giu(tmp_path):
+    da = du_an_mau()
+    da.thong_tin.ten_ban_ve = "MẶT BẰNG ĐZ TRUNG ÁP\nCẤP ĐIỆN CHO TBA THỬ"
+    db = doc_excel(ghi_excel(da, tmp_path / "a.xlsx"))
+    assert db.thong_tin.ten_ban_ve == da.thong_tin.ten_ban_ve
+    gt = lay_quy_cach("Thái Nguyên").gia_tri_khung_ten(db, 2000, {})
+    assert [gt["TEN_BAN_VE_1"], gt["TEN_BAN_VE_2"]] == ["MẶT BẰNG ĐZ TRUNG ÁP", "CẤP ĐIỆN CHO TBA THỬ"]
+
+
+def _hinh_bao_giay(doc, qc):
+    """Hình bao các đối tượng Model quy ra tọa độ giấy (mm) qua viewport."""
+    from ezdxf import bbox
+    psp = doc.paperspace("A3_MAT_BANG")
+    vp = [v for v in psp.query("VIEWPORT") if v.dxf.id != 1][0]
+    k = vp.dxf.view_height / vp.dxf.height
+    e = bbox.extents(doc.modelspace(), fast=True)
+    vc, pc = vp.dxf.view_center_point, vp.dxf.center
+
+    def giay(x, y):
+        return pc.x + (x - vc.x) / k, pc.y + (y - vc.y) / k
+    return giay(e.extmin.x, e.extmin.y) + giay(e.extmax.x, e.extmax.y)
+
+
+@pytest.mark.parametrize("huong", [0, 60, 120, 200, 300])
+@pytest.mark.parametrize("ap", ["0,4 kV", "22 kV"])
+def test_tuyen_va_ghi_chu_day_khong_de_khung_ten_ghi_chu(tmp_path, huong, ap):
+    """Tuyến 14 cột, có ghi chú dây: không đối tượng nào ra ngoài khung hay đè khung tên / ô Ghi Chú."""
+    from ldcad.core.models import DuAn, ThongTin
+    qc = lay_quy_cach("Thái Nguyên")
+    ds = [Cot("1", "LT10", "Néo cuối")] + [Cot(str(i), "LT10", "Đỡ", 40, 0) for i in range(2, 15)]
+    ds[1].day = "VX-4x95"
+    ds[-1].chuc_nang = "Néo cuối"
+    da = DuAn(ThongTin(cap_dien_ap=ap, day_dan="VX-4x120", ty_le=2000), [Tuyen("T", huong, ds)])
+    doc, _ = __import__("ldcad.drawing.plan", fromlist=["tao_ban_ve"]).tao_ban_ve(da, {})
+    x0, y0, x1, y1 = _hinh_bao_giay(doc, qc)
+    fx0, fy0, fx1, fy1 = qc.vung_ve()
+    assert x0 >= fx0 and y0 >= fy0 and x1 <= fx1 and y1 <= fy1          # trong khung
+    khung_ten = (fx1 - qc.RONG_KT, fy0, fx1, fy0 + qc.CAO_KT)
+    x_gc = fx1 - qc.RONG_KT - qc.RONG_GC if ap.startswith("0") else fx0
+    ghi_chu = (x_gc, fy0, x_gc + qc.RONG_GC, fy0 + qc.CAO_GC)
+    for o in (khung_ten, ghi_chu):
+        assert not (x0 < o[2] and o[0] < x1 and y0 < o[3] and o[1] < y1)
+
+
+def test_ghi_chu_day_ne_day_va_nhan_khi_goc_gat(tmp_path):
+    """Tuyến hạ áp 3 cột, lái 90°: ghi chú dây không được nằm vắt qua đoạn dây nào."""
+    from ldcad.core.models import DuAn, ThongTin
+    from ldcad.drawing.quy_cach.chung import doan_cat_hcn
+    ds = [Cot("1", "LT10", "Néo cuối"), Cot("2", "LT10", "Néo góc", 40, 90), Cot("3", "LT10", "Néo cuối", 40, 0)]
+    t = Tuyen("T", 0, ds)
+    da = DuAn(ThongTin(cap_dien_ap="0,4 kV", day_dan="VX-4x120", ty_le=2000), [t])
+    f, ty_le = xuat_dxf(da, tmp_path / "a.dxf", cong_ty={})
+    msp = ezdxf.readfile(f).modelspace()
+    k = ty_le / 1000
+    pts = t.toa_do()
+    for e in msp.query('TEXT[layer=="DZ_GHI_CHU_DAY"]'):
+        p = e.dxf.align_point if e.dxf.hasattr("align_point") else e.dxf.insert
+        w = len(e.dxf.text) * 1.2 * k
+        hop = (p.x - w / 2, p.y - 2.2 * k, p.x + w / 2, p.y + 2.2 * k)
+        assert not any(doan_cat_hcn(a, b, hop) for a, b in zip(pts, pts[1:]))
+
+
+def test_nhan_cot_dat_phia_ngoai_goc_gat():
+    from ldcad.drawing.quy_cach.chung import huong_nhan
+    pts = [(0, 0), (100, 0), (100, 100)]             # rẽ trái 90° tại cột giữa
+    n = huong_nhan(pts, 1)
+    assert n[0] > 0 and n[1] < 0                      # nhãn ra phía ngoài góc (đông-nam), không kẹp trong góc
+    assert huong_nhan([(0, 0), (100, 0), (200, 5)], 1)[1] > 0.9      # tuyến gần thẳng: bên trái như cũ

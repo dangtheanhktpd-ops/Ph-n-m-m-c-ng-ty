@@ -19,10 +19,14 @@ def lap_bang_vat_tu(du_an: DuAn, cfg: dict[str, float]) -> list[tuple[str, str, 
             dem = Counter(getattr(c, attr) for c in tuyen.cot if getattr(c, attr))
             for ten, sl in sorted(dem.items()):
                 dong.append((nhom, ten, dv, float(sl)))
-        dai = tuyen.chieu_dai()
+        # dây dẫn: cộng theo loại dây của từng khoảng cột (trống = dây dẫn chung của dự án)
         so_pha = du_an.thong_tin.so_pha
-        dong.append(("Dây dẫn", du_an.thong_tin.day_dan, "m",
-                     round(dai * so_pha * cfg["he_so_day"], 1)))
+        theo_loai: dict[str, float] = {}
+        for c, d in zip(tuyen.cot[1:], tuyen.khoang_cot_thuc()):
+            loai = c.day or du_an.thong_tin.day_dan
+            theo_loai[loai] = theo_loai.get(loai, 0.0) + d
+        for loai, dai in theo_loai.items():
+            dong.append(("Dây dẫn", loai, "m", round(dai * so_pha * cfg["he_so_day"], 1)))
     return dong
 
 

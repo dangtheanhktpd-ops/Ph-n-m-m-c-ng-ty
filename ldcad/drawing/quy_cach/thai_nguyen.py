@@ -20,8 +20,8 @@ import math
 
 from ezdxf.enums import TextEntityAlignment as CL
 
-from .chung import (QuyCach, chia_dong, goc_doc_duoc, hinh_bo_goc, la_cot_vuong, nhom_dien_ap,
-                    rong_chu, vi_tri_hop)
+from .chung import (QuyCach, chia_dong, doan_cat_hcn, goc_doc_duoc, hcn_giao, hinh_bo_goc, hop_xoay,
+                    la_cot_vuong, nhom_dien_ap, rong_chu, vi_tri_hop)
 
 DAY_MOI = ("DZ_DAY_CAI_TAO_XDM", "DZ_NET_DUT_TN", 0.30, 1)
 
@@ -119,13 +119,14 @@ class ThaiNguyen(QuyCach):
         w = max(self.NHAN_RONG, dai + 1.6)
         return w, (self.NHAN_CAO if cot.loai_cot else self.NHAN_CAO / 2 + 0.3)
 
-    def ve_nhan_cot(self, msp, cot, p, n, k: float) -> None:
+    def ve_nhan_cot(self, msp, cot, p, n, k: float, vat_can: list) -> None:
         """Ô bo góc hai tầng: số hiệu cột (trên) / loại cột (dưới)."""
         layer = "DZ_SO_HIEU_COT"
         w, h = self._kich_thuoc_nhan(cot)
         tam = vi_tri_hop(p, n, self.KICH_THUOC_COT / 2 + self.CACH_NHAN, w, h, k)
         x0, y0 = tam[0] - w / 2 * k, tam[1] - h / 2 * k
         x1, y1 = tam[0] + w / 2 * k, tam[1] + h / 2 * k
+        vat_can.append((x0, y0, x1, y1))
         msp.add_lwpolyline(hinh_bo_goc(x0, y0, x1, y1, self.NHAN_BO * k), format="xyb", close=True,
                            dxfattribs={"layer": layer, "lineweight": self.LW_MANH})
         if cot.loai_cot:
@@ -136,15 +137,50 @@ class ThaiNguyen(QuyCach):
         else:
             self.chu(msp, cot.ten, tam, "nhan_cot", k, layer)
 
-    def ve_khoang_cot(self, msp, L, a, b, n_trai, k: float) -> None:
+    def ve_khoang_cot(self, msp, L, a, b, n_trai, k: float, vat_can: list) -> None:
         """'29m' dọc theo dây, sát dây, cùng phía với nhãn cột."""
         h = self.CHU["khoang_cot"][1]
-        goc = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+        s = f"{L:.0f}m"
+        goc = goc_doc_duoc(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])))
         d = (self.CACH_CHU_KC + h / 2) * k
         mid = ((a[0] + b[0]) / 2 + n_trai[0] * d, (a[1] + b[1]) / 2 + n_trai[1] * d)
-        self.chu(msp, f"{L:.0f}m", mid, "khoang_cot", k, "DZ_KHOANG_COT", rot=goc_doc_duoc(goc))
+        vat_can.append(hop_xoay(mid, rong_chu(s, h) * k, h * k, goc))
+        self.chu(msp, s, mid, "khoang_cot", k, "DZ_KHOANG_COT", rot=goc)
 
-    def ve_ghi_chu_day(self, msp, tuyen, pts, k: float, day_mac_dinh: str) -> None:
+    def _dat_ghi_chu_day(self, pts, cac_khoang, rong, k, vat_can):
+        """Chọn chỗ đặt ghi chú dây không đè lên dây, nhãn cột, chữ khoảng cột, ghi chú khác.
+        Thử lần lượt: khoảng cột gần giữa đoạn trước; bên phải rồi bên trái tuyến; 3 vị trí mũi tên;
+        chữ kéo ngang về hai phía. Trả về (mũi, khuỷu, cuối, hình bao) ít va chạm nhất."""
+        h = self.CHU["ghi_chu_day"][1]
+        nua_cao = (h + 1.3) * k
+        day_tuyen = list(zip(pts, pts[1:]))
+        tot = None
+        for s_i in cac_khoang:
+            a, b = pts[s_i - 1], pts[s_i]
+            L = math.dist(a, b)
+            if L < 1e-9:
+                continue
+            ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+            for t in (0.3, 0.6, 0.45):
+                mui = (a[0] + ux * L * t, a[1] + uy * L * t)
+                for ben in (1.0, -1.0):                          # phải / trái tuyến
+                    nx, ny = uy * ben, -ux * ben
+                    uu_tien = (1.0 if nx > 0 else -1.0) if abs(nx) > 0.15 else 1.0
+                    for sx in (uu_tien, -uu_tien):
+                        khuyu = (mui[0] + (nx * 9 + sx * 3) * k, mui[1] + ny * 9 * k)
+                        cuoi = (khuyu[0] + sx * rong * k, khuyu[1])
+                        bao = (min(khuyu[0], cuoi[0]) - 0.5 * k, khuyu[1] - nua_cao,
+                               max(khuyu[0], cuoi[0]) + 0.5 * k, khuyu[1] + nua_cao)
+                        va = sum(hcn_giao(bao, r) for r in vat_can)
+                        va += sum(doan_cat_hcn(p, q, bao) for p, q in day_tuyen)
+                        va += sum(doan_cat_hcn(mui, khuyu, r) for r in vat_can)
+                        if va == 0:
+                            return mui, khuyu, cuoi, bao
+                        if tot is None or va < tot[0]:
+                            tot = (va, mui, khuyu, cuoi, bao)
+        return tot[1:] if tot else None
+
+    def ve_ghi_chu_day(self, msp, tuyen, pts, k: float, day_mac_dinh: str, vat_can: list) -> None:
         """Mỗi đoạn liên tiếp cùng loại dây: mũi tên chỉ vào dây + 'Từ a-:-b' / loại dây."""
         layer = "DZ_GHI_CHU_DAY"
         cot = tuyen.cot
@@ -160,20 +196,15 @@ class ThaiNguyen(QuyCach):
             i = j + 1
         h = self.CHU["ghi_chu_day"][1]
         for ia, ib, day in nhom:
-            s_giua = (ia + 1 + ib) // 2                          # khoảng cột giữa đoạn
-            a, b = pts[s_giua - 1], pts[s_giua]
-            L = math.dist(a, b)
-            if L < 1e-9:
-                continue
-            ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
-            nx, ny = uy, -ux                                     # phía phải tuyến
-            mui = (a[0] + ux * L * 0.3, a[1] + uy * L * 0.3)
-            # chữ kéo ngang về phía xa đường dây để không đè lên dây và chữ khoảng cột
-            sx = (1.0 if nx > 0 else -1.0) if abs(nx) > 0.15 else 1.0
-            khuyu = (mui[0] + (nx * 9 + sx * 3) * k, mui[1] + ny * 9 * k)
             dong1, dong2 = f"Từ {cot[ia].ten}-:-{cot[ib].ten}", day
             rong = max(rong_chu(dong1, h), rong_chu(dong2, h)) + 2
-            cuoi = (khuyu[0] + sx * rong * k, khuyu[1])
+            giua_doan = (ia + 1 + ib) / 2
+            cac_khoang = sorted(range(ia + 1, ib + 1), key=lambda s_i: abs(s_i - giua_doan))
+            cho = self._dat_ghi_chu_day(pts, cac_khoang, rong, k, vat_can)
+            if cho is None:
+                continue
+            mui, khuyu, cuoi, bao = cho
+            vat_can.append(bao)
             msp.add_lwpolyline([mui, khuyu, cuoi], dxfattribs={"layer": layer, "lineweight": self.LW_MANH})
             # đầu mũi tên đặc
             dx, dy = khuyu[0] - mui[0], khuyu[1] - mui[1]
@@ -204,6 +235,8 @@ class ThaiNguyen(QuyCach):
     def _block_khung_ten(self, doc, hai_dong_cong_ty: bool) -> str:
         """Gốc = góc dưới phải. hai_dong_cong_ty: có dòng đơn vị cấp trên hay không."""
         ten = "KHUNG_TEN_TN_A3"
+        if ten in doc.blocks:
+            return ten
         b = doc.blocks.new(ten)
         W, H = self.RONG_KT, self.CAO_KT
         x0, xg = -W, -W + self.X_GIUA
@@ -277,6 +310,8 @@ class ThaiNguyen(QuyCach):
     def _block_ghi_chu(self, doc, du_an) -> str:
         """Ô 'Ghi Chú' theo bản mẫu. Gốc = góc dưới trái."""
         ten = "KHUNG_GHI_CHU_TN_A3"
+        if ten in doc.blocks:
+            return ten
         b = doc.blocks.new(ten)
         W, H = self.RONG_GC, self.CAO_GC
         b.add_lwpolyline([(0, 0), (W, 0), (W, H), (0, H)], close=True,
@@ -346,5 +381,12 @@ class ThaiNguyen(QuyCach):
         x0, y0, x1, _ = self.vung_ve()
         ref = lay.add_blockref(blk_kt, (x1, y0), dxfattribs={"layer": "KHUNG_TEN"})
         ref.add_auto_attribs(gt)
+        nua = self.X_GIUA - 4
+        self.ep_vua_o(ref, {                       # chữ dài hơn ô thì thu hẹp cho vừa (mm)
+            "DON_VI_CAP_TREN": self.X_GIUA - self.RONG_LOGO - 3, "DON_VI": self.X_GIUA - self.RONG_LOGO - 3,
+            "HANG_MUC": nua, "CONG_TRINH": nua, "TEN_BAN_VE": nua,
+            "CHUC_DANH": self.COT_TRAI[0] - 2, "HO_TEN": self.COT_TRAI[1] - 2,
+            "GIAI_DOAN": self.COT_PHAI[0] - 2, "NAM": self.COT_PHAI[1] - 1.5,
+            "TY_LE": self.COT_PHAI[1] - 1.5, "KY_HIEU": self.COT_PHAI[2] - 2})
         x_gc = x1 - self.RONG_KT - self.RONG_GC if self._gc_sat_khung_ten(du_an) else x0
         lay.add_blockref(blk_gc, (x_gc, y0), dxfattribs={"layer": "KHUNG_TEN"})

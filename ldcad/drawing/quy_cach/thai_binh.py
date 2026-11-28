@@ -101,12 +101,13 @@ class ThaiBinh(QuyCach):
             return max(rong_chu(tren, h, dam), rong_chu(duoi, h, dam)), 2 * h + 1.2
         return rong_chu(text, h, dam), h
 
-    def ve_nhan_cot(self, msp, cot, p, n, k: float) -> None:
+    def ve_nhan_cot(self, msp, cot, p, n, k: float, vat_can: list) -> None:
         loai, layer = "so_hieu_cot", "DZ_SO_HIEU_COT"
         r = self.KICH_THUOC_COT / 2
         w, h = self._hop_chu(cot.ten, loai)
         cach = self.CACH_CHU_COT + (2 * r + 0.2 if cot.trang_thai == "Thay mới" else 0)
         tam = vi_tri_hop(p, n, cach, w, h, k)
+        vat_can.append((tam[0] - w / 2 * k, tam[1] - h / 2 * k, tam[0] + w / 2 * k, tam[1] + h / 2 * k))
         if "/" in cot.ten:
             tren, duoi = cot.ten.rsplit("/", 1)
             g = 0.6 * k                       # khe giữa chữ và gạch phân số
@@ -118,7 +119,7 @@ class ThaiBinh(QuyCach):
         else:
             self.chu(msp, cot.ten, tam, loai, k, layer)
 
-    def ve_khoang_cot(self, msp, L, a, b, n_trai, k: float) -> None:
+    def ve_khoang_cot(self, msp, L, a, b, n_trai, k: float, vat_can: list) -> None:
         # chữ nằm ngang, phía phải tuyến (ngược phía số hiệu cột)
         mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
         s = f"{L:.0f}"
@@ -153,6 +154,8 @@ class ThaiBinh(QuyCach):
 
     def _block_khung_ten(self, doc) -> str:
         ten = "KHUNG_TEN_A3"
+        if ten in doc.blocks:
+            return ten
         b = doc.blocks.new(ten)
         W, H = self.RONG_KT, self.CAO_KT
         x0 = -W
@@ -206,6 +209,8 @@ class ThaiBinh(QuyCach):
 
     def _block_ghi_chu(self, doc, chu_giai) -> str:
         ten = "KHUNG_GHI_CHU_A3"
+        if ten in doc.blocks:
+            return ten
         b = doc.blocks.new(ten)
         W, H = self.RONG_GC, self._cao_ghi_chu(chu_giai)
         x0 = -W
@@ -264,5 +269,9 @@ class ThaiBinh(QuyCach):
         _, y0, x1, _ = self.vung_ve()
         ref = lay.add_blockref(blk_kt, (x1, y0), dxfattribs={"layer": "KHUNG_TEN"})
         ref.add_auto_attribs(self.gia_tri_khung_ten(du_an, ty_le, cong_ty))
+        trai, phai = sum(self.COT[:3]) - 3, sum(self.COT[3:]) - 3
+        self.ep_vua_o(ref, {"DON_VI_CAP_TREN": trai, "DON_VI": trai, "CONG_TRINH": phai,
+                            "TEN_BAN_VE": phai, "CHUC_DANH": self.COT[0] - 2, "HO_TEN": self.COT[1] - 2,
+                            "THOI_GIAN": self.COT[4] - 1.5, "BVS": self.COT[5] - 1.5})
         ref = lay.add_blockref(blk_gc, (x1, y0 + self.CAO_KT), dxfattribs={"layer": "KHUNG_TEN"})
         ref.add_auto_attribs({"GHI_CHU_1": "", "GHI_CHU_2": ""})
