@@ -24,7 +24,7 @@ Hoặc chạy bằng dòng lệnh:
 ```
 pip install -r requirements.txt
 python -m ldcad samples\mau_10_cot.xlsx          # mở giao diện
-python -m ldcad.cli samples\mau_10_cot.xlsx -o output --png   # xuất thẳng, không giao diện
+python -m ldcad.cli samples\mau_10_cot.xlsx -o output --png --pdf   # xuất DXF + vật tư + ảnh + PDF
 ```
 
 ## Excel đầu vào
@@ -40,6 +40,11 @@ python -m ldcad.cli samples\mau_10_cot.xlsx -o output --png   # xuất thẳng, 
 ## Quy cách thể hiện
 
 Toàn bộ nét, độ dày nét, ký hiệu, phông và cỡ chữ nằm trong `ldcad/drawing/kieu_ve.py`, đo từ bản vẽ mặt bằng mẫu của Điện lực (scan, sai số ~0,1 mm). Có file DWG/DXF gốc thì chỉnh tại file này.
+
+## Hồ sơ nộp: CAD + PDF
+
+- **CAD**: file DXF, Layout `A3_MAT_BANG` đã cài sẵn trang in *DWG To PDF.pc3 – ISO full bleed A3 – monochrome.ctb – tỷ lệ 1:1*. Trong AutoCAD mở Layout, Plot hoặc Publish là ra PDF đúng khổ. Cần DWG thì mở DXF và Save As DWG.
+- **PDF**: nút *Xuất PDF* (hoặc `--pdf`) xuất thẳng PDF vector A3, kèm DXF cùng tên để hai bản luôn khớp nhau.
 
 ## Cấu trúc
 

@@ -26,6 +26,9 @@ LAYER_KHAC = {
     "KHUNG_TEN": (7, 0.18),
 }
 
+# (khổ giấy, máy in, bảng nét in) cho trang in A3 – Plot/Publish ra PDF trong AutoCAD
+TRANG_IN = ("ISO_full_bleed_A3", "DWG To PDF.pc3", "monochrome.ctb")
+
 TY_LE_CHUAN = [200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000]
 LE_CHU_MM = 8.0         # chừa chỗ cho chữ quanh tuyến (mm giấy)
 
@@ -211,7 +214,12 @@ def ve_layout_a3(doc, du_an: DuAn, ty_le: int, bbox_tuyen, vung, chu_giai) -> No
 
     doc.layouts.rename("Layout1", "A3_MAT_BANG")
     lay = doc.layouts.get("A3_MAT_BANG")
-    lay.page_setup(size=kt.KHO, margins=(0, 0, 0, 0), units="mm")
+    # Trang in sẵn: DWG To PDF, A3 tràn lề, tỷ lệ 1:1, in đen trắng theo độ dày nét
+    lay.page_setup(size=kt.KHO, margins=(0, 0, 0, 0), units="mm", scale=(1, 1),
+                   name=TRANG_IN[0], device=TRANG_IN[1])
+    ps = lay.dxf_layout.dxf
+    ps.current_style_sheet = TRANG_IN[2]
+    ps.plot_layout_flags = 16 | 32 | 128      # tỷ lệ chuẩn, theo plot style, in độ dày nét
     W, H = kt.KHO
     lay.add_lwpolyline([(0, 0), (W, 0), (W, H), (0, H)], close=True,
                        dxfattribs={"layer": "KHUNG_TEN", "lineweight": 13})
@@ -306,9 +314,9 @@ def _bu_net_dut_xem_truoc(doc, lay) -> None:
             e.dxf.ltscale = e.dxf.get("ltscale", 1.0) / k
 
 
-def xuat_png(path_dxf: str | Path, path_png: str | Path, dpi: int = 150) -> Path:
-    """Render layout A3 (khung + tuyến) ra PNG để xem trước / gửi duyệt.
-    Ảnh khớp bản in AutoCAD: phông cùng kích thước Arial/Times, nét đứt đúng mm giấy."""
+def _ve_trang_a3(path_dxf: str | Path, path_out: str | Path, dpi: int) -> Path:
+    """Dựng layout A3 ra file ảnh/PDF đúng khổ 420×297 mm.
+    Khớp bản in AutoCAD: phông cùng kích thước Arial/Times, nét đứt đúng mm giấy."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -322,14 +330,26 @@ def xuat_png(path_dxf: str | Path, path_png: str | Path, dpi: int = 150) -> Path
     _chuan_bi_phong_xem_truoc()
     if lay.name != "Model":
         _bu_net_dut_xem_truoc(doc, lay)
-    fig = plt.figure(figsize=(420 / 25.4, 297 / 25.4))
+    W, H = kt.KHO
+    fig = plt.figure(figsize=(W / 25.4, H / 25.4))
     ax = fig.add_axes([0, 0, 1, 1])
     cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.BLACK,
                         lineweight_policy=LineweightPolicy.ABSOLUTE)
     Frontend(RenderContext(doc), MatplotlibBackend(ax), config=cfg).draw_layout(lay, finalize=True)
     if lay.name != "Model":
-        ax.set_xlim(0, 420)
-        ax.set_ylim(0, 297)
-    fig.savefig(path_png, dpi=dpi)
+        ax.set_xlim(0, W)
+        ax.set_ylim(0, H)
+    fig.set_size_inches(W / 25.4, H / 25.4)     # backend có thể đổi cỡ hình – trả về đúng A3
+    fig.savefig(path_out, dpi=dpi)
     plt.close(fig)
-    return Path(path_png)
+    return Path(path_out)
+
+
+def xuat_png(path_dxf: str | Path, path_png: str | Path, dpi: int = 200) -> Path:
+    """Ảnh xem trước / gửi duyệt (A3, mặc định 200 dpi ≈ 3300×2340 điểm ảnh)."""
+    return _ve_trang_a3(path_dxf, path_png, dpi)
+
+
+def xuat_pdf(path_dxf: str | Path, path_pdf: str | Path) -> Path:
+    """PDF vector khổ A3 ngang, in 1:1 ra giấy A3 đúng kích thước chữ và nét."""
+    return _ve_trang_a3(path_dxf, path_pdf, 300)

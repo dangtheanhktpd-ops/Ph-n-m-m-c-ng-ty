@@ -24,7 +24,7 @@ from ..core.config import doc_cau_hinh
 from ..core.excel_io import COT_EXCEL, SO_HOC, LoiNhapLieu, chuan_hoa, doc_excel, doc_so, ghi_excel
 from ..core.models import CHUC_NANG, TRANG_THAI_COT, TRANG_THAI_DAY, Cot, DuAn, ThongTin, Tuyen
 from ..drawing import kieu_ve as kv
-from ..drawing.plan import xuat_dxf
+from ..drawing.plan import xuat_dxf, xuat_pdf
 
 COT_CHUC_NANG = [a for _, a, _ in COT_EXCEL].index("chuc_nang")
 COT_GOC = [a for _, a, _ in COT_EXCEL].index("goc_lai")
@@ -245,7 +245,7 @@ class CuaSoChinh(QMainWindow):
         self.ds_canh_bao.itemClicked.connect(self._chon_canh_bao)
         self.nhan_tong = QLabel()
         nut = {}
-        for ten, ham in (("Kiểm tra", self.cap_nhat), ("Xuất DXF", self.xuat_dxf),
+        for ten, ham in (("Kiểm tra", self.cap_nhat), ("Xuất DXF", self.xuat_dxf), ("Xuất PDF", self.xuat_pdf),
                          ("Xuất vật tư", self.xuat_vat_tu)):
             b = QPushButton(ten)
             b.setMinimumHeight(34)
@@ -508,6 +508,18 @@ class CuaSoChinh(QMainWindow):
                 them = (f" – tuyến không vừa A3 ở 1/{du_an.thong_tin.ty_le}, đã dùng 1/{tl}"
                         if tl != du_an.thong_tin.ty_le else "")
                 self.statusBar().showMessage(f"Đã xuất {f}{them}", 10000)
+
+    def xuat_pdf(self):
+        """PDF khổ A3 để nộp; ghi kèm file DXF cùng tên để hồ sơ CAD và PDF luôn khớp nhau."""
+        if not self._cho_phep_xuat():
+            return
+        f, _ = QFileDialog.getSaveFileName(self, "Xuất PDF", self._ten_goi_y("_mat_bang.pdf"), "PDF (*.pdf)")
+        if not f:
+            return
+        du_an = self.du_an()[0]
+        dxf = str(Path(f).with_suffix(".dxf"))
+        if self._thu(lambda: (xuat_dxf(du_an, dxf), xuat_pdf(dxf, f)), "Lỗi xuất PDF"):
+            self.statusBar().showMessage(f"Đã xuất {f} (kèm {Path(dxf).name})", 10000)
 
     def xuat_vat_tu(self):
         if not self._cho_phep_xuat():

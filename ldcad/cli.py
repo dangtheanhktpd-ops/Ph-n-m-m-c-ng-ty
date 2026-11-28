@@ -9,7 +9,7 @@ from .core.bom import ghi_bang_vat_tu
 from .core.checks import kiem_tra
 from .core.config import doc_cau_hinh
 from .core.excel_io import LoiNhapLieu, doc_excel
-from .drawing.plan import xuat_dxf, xuat_png
+from .drawing.plan import xuat_dxf, xuat_pdf, xuat_png
 
 
 def main(argv=None) -> int:
@@ -17,6 +17,7 @@ def main(argv=None) -> int:
     ap.add_argument("excel")
     ap.add_argument("-o", "--out", default="output")
     ap.add_argument("--png", action="store_true", help="xuất thêm ảnh xem trước PNG")
+    ap.add_argument("--pdf", action="store_true", help="xuất thêm PDF khổ A3 để nộp")
     a = ap.parse_args(argv)
 
     try:
@@ -44,6 +45,8 @@ def main(argv=None) -> int:
     print(f"Đã xuất: {dxf}\nĐã xuất: {vt}")
     if a.png:
         print(f"Đã xuất: {xuat_png(dxf, out / f'{ten}_mat_bang.png')}")
+    if a.pdf:
+        print(f"Đã xuất: {xuat_pdf(dxf, out / f'{ten}_mat_bang.pdf')}")
     return 0
 
 

@@ -10,7 +10,7 @@ from ldcad.core.config import MAC_DINH, doc_cau_hinh, tao_file_mac_dinh
 from ldcad.core.excel_io import LoiNhapLieu, doc_excel, ghi_excel
 from ldcad.core.models import Cot, Tuyen
 from ldcad.drawing import kieu_ve as kv
-from ldcad.drawing.plan import ten_block_cot, xuat_dxf
+from ldcad.drawing.plan import ten_block_cot, xuat_dxf, xuat_pdf, xuat_png
 from ldcad.tao_mau import du_an_mau
 
 CFG = {k: v[0] for k, v in MAC_DINH.items()}
@@ -271,3 +271,29 @@ def test_trang_thai_sai_bao_loi():
     t.cot[2].trang_thai_day = "Mới"
     nd = " ".join(c.noi_dung for c in kiem_tra(t, CFG) if c.muc == "Lỗi")
     assert "Trạng thái cột" in nd and "Trạng thái dây" in nd
+
+
+# ---------- hồ sơ nộp: CAD + PDF ----------
+def test_trang_in_a3_san_sang_plot(tmp_path):
+    f, _ = xuat_dxf(du_an_mau(), tmp_path / "a.dxf")
+    lay = ezdxf.readfile(f).paperspace("A3_MAT_BANG").dxf_layout.dxf
+    assert lay.plot_configuration_file == "DWG To PDF.pc3"
+    assert lay.paper_size == "ISO_full_bleed_A3_(420.00_x_297.00_MM)"
+    assert lay.current_style_sheet == "monochrome.ctb"
+
+
+def test_xuat_pdf_dung_kho_a3(tmp_path):
+    import subprocess
+    f, _ = xuat_dxf(du_an_mau(), tmp_path / "a.dxf")
+    pdf = xuat_pdf(f, tmp_path / "a.pdf")
+    info = subprocess.run(["pdfinfo", str(pdf)], capture_output=True, text=True).stdout
+    w, h = [float(x) for x in info.split("Page size:")[1].split("pts")[0].split(" x ")]
+    assert w == pytest.approx(1190.55, abs=1) and h == pytest.approx(841.89, abs=1)   # A3 ngang
+
+
+def test_xuat_png_du_net(tmp_path):
+    from PIL import Image
+    f, _ = xuat_dxf(du_an_mau(), tmp_path / "a.dxf")
+    png = xuat_png(f, tmp_path / "a.png")
+    w, h = Image.open(png).size
+    assert w > 3000 and abs(w / h - 420 / 297) < 0.01
