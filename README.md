@@ -33,6 +33,13 @@ python -m ldcad.cli samples\mau_10_cot.xlsx -o output --png   # xuất thẳng, 
 - Sheet **Cot**: mỗi dòng một cột, theo thứ tự tuyến. Khoảng cột tính từ cột trước. Góc lái: `+` lái phải, `-` lái trái.
 - Nếu **mọi** cột có X, Y thì vẽ theo tọa độ (quy ước VN-2000: **X = Bắc, Y = Đông**); ngược lại vẽ theo khoảng cột + góc lái.
 - Thông tin khung tên (đơn vị, thời gian, bản vẽ số, họ tên) để trống thì khung tên để trống; trong AutoCAD bấm đúp vào khung tên để điền.
+- **Trạng thái cột**: Hiện có (● cột tròn / ■ cột vuông – loại cột bắt đầu bằng H, T), Xây mới (○), Thay mới (cột cũ + ○).
+- **Trạng thái dây** (đoạn từ cột trước tới cột này): Hiện có (nét liền 0,35), Sửa chữa (nét ẩn 0,5 – gạch 4,3/hở 3 mm), Xây mới (nét liền 0,5).
+- Tên cột có dấu `/` (vd `2.4/1.3`) được viết dạng phân số như bản vẽ Điện lực.
+
+## Quy cách thể hiện
+
+Toàn bộ nét, độ dày nét, ký hiệu, phông và cỡ chữ nằm trong `ldcad/drawing/kieu_ve.py`, đo từ bản vẽ mặt bằng mẫu của Điện lực (scan, sai số ~0,1 mm). Có file DWG/DXF gốc thì chỉnh tại file này.
 
 ## Cấu trúc
 

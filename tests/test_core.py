@@ -9,10 +9,18 @@ from ldcad.core.checks import kiem_tra
 from ldcad.core.config import MAC_DINH, doc_cau_hinh, tao_file_mac_dinh
 from ldcad.core.excel_io import LoiNhapLieu, doc_excel, ghi_excel
 from ldcad.core.models import Cot, Tuyen
-from ldcad.drawing.plan import BLOCK_THEO_CHUC_NANG, xuat_dxf
+from ldcad.drawing import kieu_ve as kv
+from ldcad.drawing.plan import ten_block_cot, xuat_dxf
 from ldcad.tao_mau import du_an_mau
 
 CFG = {k: v[0] for k, v in MAC_DINH.items()}
+
+
+def o(attr: str, dong: int) -> str:
+    """Địa chỉ ô Excel sheet Cot theo thuộc tính (không phụ thuộc thứ tự cột)."""
+    from openpyxl.utils import get_column_letter
+    from ldcad.core.excel_io import COT_EXCEL
+    return f"{get_column_letter([a for _, a, _ in COT_EXCEL].index(attr) + 1)}{dong}"
 
 
 def tuyen_thang(*kc, goc=None):
@@ -46,7 +54,7 @@ def test_uu_tien_toa_do_xy():
 def test_mau_chi_co_canh_bao_kc_135():
     cbs = kiem_tra(du_an_mau().tuyen[0], CFG)
     assert [c.muc for c in cbs] == ["Cảnh báo"]
-    assert "6–7" in cbs[0].noi_dung and cbs[0].cot == "7"
+    assert "5/1–7" in cbs[0].noi_dung and cbs[0].cot == "7"
 
 
 def test_cot_do_goc_lon():
@@ -80,7 +88,7 @@ def test_excel_khu_hoi(tmp_path):
 def test_excel_so_sai_bao_loi(tmp_path):
     f = ghi_excel(du_an_mau(), tmp_path / "a.xlsx")
     wb = load_workbook(f)
-    wb["Cot"]["D3"] = "abc"
+    wb["Cot"][o("khoang_cot", 3)] = "abc"
     wb.save(f)
     with pytest.raises(LoiNhapLieu, match="Dòng 3"):
         doc_excel(f)
@@ -89,7 +97,7 @@ def test_excel_so_sai_bao_loi(tmp_path):
 def test_excel_dau_phay_thap_phan(tmp_path):
     f = ghi_excel(du_an_mau(), tmp_path / "a.xlsx")
     wb = load_workbook(f)
-    wb["Cot"]["D3"] = "95,5"
+    wb["Cot"][o("khoang_cot", 3)] = "95,5"
     wb.save(f)
     assert doc_excel(f).tuyen[0].cot[1].khoang_cot == 95.5
 
@@ -106,7 +114,7 @@ def test_cau_hinh(tmp_path):
 def test_vat_tu(tmp_path):
     da = du_an_mau()
     ds = {(n, t): sl for n, t, _, sl in lap_bang_vat_tu(da, CFG)}
-    assert ds[("Cột", "LT-12B")] == 6 and ds[("Cột", "LT-12C")] == 4
+    assert ds[("Cột", "LT-12B")] == 5 and ds[("Cột", "LT-12C")] == 4 and ds[("Cột", "H-8.5")] == 1
     assert ds[("Dây dẫn", da.thong_tin.day_dan)] == pytest.approx(915 * 3 * 1.02, abs=0.1)
     ghi_bang_vat_tu(da, CFG, tmp_path / "vt.xlsx")
 
@@ -120,10 +128,9 @@ def test_dxf(tmp_path):
     msp = doc.modelspace()
     refs = [e for e in msp.query("INSERT") if e.dxf.layer == "DZ_COT"]
     assert len(refs) == 10
-    for b in BLOCK_THEO_CHUC_NANG.values():
-        assert b in doc.blocks
     texts = {e.dxf.text for e in msp.query("TEXT")}
-    assert {"C1", "C10", "135", "α=30°P"} <= texts
+    assert {"1", "10", "135", "5", "1"} <= texts            # "5/1" viết dạng phân số 5 trên 1
+    assert "5/1" not in texts
     for e in refs:
         assert not math.isnan(e.dxf.insert.x)
     assert len(doc.audit().errors) == 0
@@ -199,8 +206,8 @@ def test_excel_tieu_de_linh_hoat_nfd_va_nan(tmp_path):
     f = ghi_excel(du_an_mau(), tmp_path / "a.xlsx")
     wb = load_workbook(f)
     ws = wb["Cot"]
-    ws["E1"] = "Góc lái (độ)"                                 # tiêu đề khác mẫu
-    ws["C3"] = unicodedata.normalize("NFD", "Đỡ")             # bộ gõ tổ hợp
+    ws[o("goc_lai", 1)] = "Góc lái (độ)"                      # tiêu đề khác mẫu
+    ws[o("chuc_nang", 3)] = unicodedata.normalize("NFD", "Đỡ")  # bộ gõ tổ hợp
     assert wb["ThongTin"]["A12"].value == "Hướng đoạn đầu (độ)"
     wb["ThongTin"]["B12"] = "10,5"                            # hướng đầu, dấu phẩy
     wb.save(f)
@@ -209,7 +216,7 @@ def test_excel_tieu_de_linh_hoat_nfd_va_nan(tmp_path):
     assert da.tuyen[0].huong_dau == 10.5
     assert da.tuyen[0].cot[1].chuc_nang == "Đỡ"
     assert not [c for c in kiem_tra(da.tuyen[0], CFG) if c.muc == "Lỗi"]
-    ws["D3"] = "nan"
+    ws[o("khoang_cot", 3)] = "nan"
     wb.save(f)
     with pytest.raises(LoiNhapLieu):
         doc_excel(f)
@@ -220,3 +227,47 @@ def test_excel_file_hong(tmp_path):
     f.write_text("không phải excel")
     with pytest.raises(LoiNhapLieu):
         doc_excel(f)
+
+
+# ---------- thể hiện theo bản vẽ mẫu Điện lực ----------
+def test_ky_hieu_cot_theo_trang_thai():
+    assert ten_block_cot("Hiện có", "LT-12B") == "DZ_COT_HIEN_CO_TRON"
+    assert ten_block_cot("Hiện có", "2H7.5") == "DZ_COT_HIEN_CO_VUONG"
+    assert ten_block_cot("Xây mới", "H-8.5") == "DZ_COT_XAY_MOI"
+    assert ten_block_cot("Thay mới", "LT7.5") == "DZ_COT_THAY_MOI_TRON"
+
+
+def test_net_day_va_co_chu(tmp_path):
+    f, ty_le = xuat_dxf(du_an_mau(), tmp_path / "a.dxf")
+    doc = ezdxf.readfile(f)
+    msp = doc.modelspace()
+    k = ty_le / 1000
+    # nét ẩn cho dây sửa chữa, PSLTSCALE=1 để in đúng gạch 4,3 mm ở mọi tỷ lệ
+    assert doc.layers.get("DZ_DAY_SUA_CHUA").dxf.linetype == "DZ_NET_AN"
+    assert doc.layers.get("DZ_DAY_HIEN_CO").dxf.linetype == "CONTINUOUS"
+    assert doc.layers.get("DZ_DAY_SUA_CHUA").dxf.lineweight == 50
+    assert doc.layers.get("DZ_DAY_HIEN_CO").dxf.lineweight == 35
+    assert doc.header["$PSLTSCALE"] == 1
+    assert len(msp.query('LWPOLYLINE[layer=="DZ_DAY_SUA_CHUA"]')) == 3
+    # cỡ chữ in ra: số hiệu cột 2,3 mm đậm; khoảng cột 2,0 mm
+    so_hieu = [e for e in msp.query("TEXT") if e.dxf.layer == "DZ_SO_HIEU_COT"]
+    kc = [e for e in msp.query("TEXT") if e.dxf.layer == "DZ_KHOANG_COT"]
+    assert all(e.dxf.height == pytest.approx(2.3 * k) and e.dxf.style == "VN_ARIAL_DAM" for e in so_hieu)
+    assert all(e.dxf.height == pytest.approx(2.0 * k) and e.dxf.style == "VN_ARIAL" for e in kc)
+    assert all(e.dxf.rotation == 0 for e in so_hieu + kc)      # chữ nằm ngang như bản mẫu
+
+
+def test_chu_giai_theo_ban_mau(tmp_path):
+    f, _ = xuat_dxf(du_an_mau(), tmp_path / "a.dxf")
+    doc = ezdxf.readfile(f)
+    chu = {e.dxf.text for e in doc.blocks.get("KHUNG_GHI_CHU_A3").query("TEXT")}
+    assert {"GHI CHÚ:", "- Đường dây 22KV hiện có", "- Đường dây 22KV sửa chữa",
+            "-Cột điện hiện có", "- Cột điện xây dựng mới"} <= chu
+
+
+def test_trang_thai_sai_bao_loi():
+    t = tuyen_thang(100, 100)
+    t.cot[1].trang_thai = "Cũ"
+    t.cot[2].trang_thai_day = "Mới"
+    nd = " ".join(c.noi_dung for c in kiem_tra(t, CFG) if c.muc == "Lỗi")
+    assert "Trạng thái cột" in nd and "Trạng thái dây" in nd

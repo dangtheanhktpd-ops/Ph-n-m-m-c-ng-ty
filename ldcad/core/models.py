@@ -6,6 +6,9 @@ from dataclasses import dataclass, field
 
 # Chức năng cột. Giá trị là chữ hiển thị/nhập trong Excel.
 CHUC_NANG = ("Đỡ", "Néo thẳng", "Néo góc", "Néo cuối")
+# Trạng thái cột / đoạn dây – quyết định ký hiệu và nét vẽ trên mặt bằng.
+TRANG_THAI_COT = ("Hiện có", "Xây mới", "Thay mới")
+TRANG_THAI_DAY = ("Hiện có", "Sửa chữa", "Xây mới")
 
 
 @dataclass
@@ -21,6 +24,8 @@ class Cot:
     mong: str = ""
     tiep_dia: str = ""
     ghi_chu: str = ""
+    trang_thai: str = "Xây mới"       # trạng thái cột, một trong TRANG_THAI_COT
+    trang_thai_day: str = "Xây mới"   # đoạn dây từ cột trước tới cột này, một trong TRANG_THAI_DAY
 
 
 @dataclass

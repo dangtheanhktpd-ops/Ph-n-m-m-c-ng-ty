@@ -14,15 +14,18 @@ from zipfile import BadZipFile
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.styles import Font, PatternFill
+from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from .models import CHUC_NANG, Cot, DuAn, ThongTin, Tuyen
+from .models import CHUC_NANG, TRANG_THAI_COT, TRANG_THAI_DAY, Cot, DuAn, ThongTin, Tuyen
 
 # (tiêu đề cột Excel, thuộc tính Cot, độ rộng)
 COT_EXCEL = [
     ("Tên cột", "ten", 10),
     ("Loại cột", "loai_cot", 14),
     ("Chức năng", "chuc_nang", 13),
+    ("Trạng thái cột", "trang_thai", 13),
+    ("Trạng thái dây (từ cột trước)", "trang_thai_day", 16),
     ("Khoảng cột (m)", "khoang_cot", 15),
     ("Góc lái (độ, + phải / - trái)", "goc_lai", 16),
     ("X - Bắc (m)", "x", 13),
@@ -38,6 +41,8 @@ BI_DANH = {
     "ten": ("tên cột", "tên", "số hiệu cột"),
     "loai_cot": ("loại cột",),
     "chuc_nang": ("chức năng",),
+    "trang_thai": ("trạng thái cột",),
+    "trang_thai_day": ("trạng thái dây",),
     "khoang_cot": ("khoảng cột", "kc"),
     "goc_lai": ("góc lái",),
     "x": ("x",),
@@ -163,6 +168,9 @@ def doc_excel(path: str | Path) -> DuAn:
             du_lieu["goc_lai"] = 0.0
         if not du_lieu.get("chuc_nang"):
             du_lieu["chuc_nang"] = "Đỡ"
+        for attr in ("trang_thai", "trang_thai_day"):
+            if not du_lieu.get(attr):
+                du_lieu[attr] = "Xây mới"
         tuyen.cot.append(Cot(**du_lieu))
     return DuAn(thong_tin=tt, tuyen=[tuyen], canh_bao_nhap=canh_bao)
 
@@ -213,10 +221,13 @@ def ghi_excel(du_an: DuAn, path: str | Path) -> Path:
         wc.append([getattr(c, attr) for _, attr, _ in COT_EXCEL])
     _gan_chuoi(wc)
 
-    # danh sách thả xuống cho cột "Chức năng"
-    dv = DataValidation(type="list", formula1='"' + ",".join(CHUC_NANG) + '"', allow_blank=True)
-    wc.add_data_validation(dv)
-    dv.add("C2:C1000")
+    # danh sách thả xuống
+    for attr, ds in (("chuc_nang", CHUC_NANG), ("trang_thai", TRANG_THAI_COT),
+                     ("trang_thai_day", TRANG_THAI_DAY)):
+        cot = get_column_letter([a for _, a, _ in COT_EXCEL].index(attr) + 1)
+        dv = DataValidation(type="list", formula1='"' + ",".join(ds) + '"', allow_blank=True)
+        wc.add_data_validation(dv)
+        dv.add(f"{cot}2:{cot}1000")
 
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)

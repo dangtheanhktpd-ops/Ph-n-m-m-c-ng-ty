@@ -9,14 +9,18 @@ GOC = Path(__file__).resolve().parents[1]
 
 
 def du_an_mau() -> DuAn:
-    # Số liệu GIẢ, chỉ để chạy thử. Có cố ý 1 khoảng cột 135 m để thấy cảnh báo.
+    # Số liệu GIẢ, chỉ để chạy thử. Có cố ý 1 khoảng cột 135 m để thấy cảnh báo;
+    # đủ các trạng thái cột/dây và 1 tên cột dạng phân số (5/1) để duyệt cách thể hiện.
     ds = [
-        Cot("1", "LT-12B", "Néo cuối", None, 0, xa="XNC-22", mong="MT-4", tiep_dia="TĐ-1"),
-        Cot("2", "LT-12B", "Đỡ", 95, 0, xa="XĐ-22", mong="MT-3"),
-        Cot("3", "LT-12B", "Đỡ", 100, 2, xa="XĐ-22", mong="MT-3"),
-        Cot("4", "LT-12C", "Néo thẳng", 105, 0, xa="XNT-22", mong="MT-4", tiep_dia="TĐ-1"),
-        Cot("5", "LT-12C", "Néo góc", 90, 30, xa="XNG-22", mong="MT-5", tiep_dia="TĐ-1"),
-        Cot("6", "LT-12B", "Đỡ", 110, 0, xa="XĐ-22", mong="MT-3"),
+        Cot("1", "LT-12B", "Néo cuối", None, 0, xa="XNC-22", mong="MT-4", tiep_dia="TĐ-1",
+            trang_thai="Hiện có"),
+        Cot("2", "LT-12B", "Đỡ", 95, 0, xa="XĐ-22", mong="MT-3", trang_thai="Hiện có", trang_thai_day="Hiện có"),
+        Cot("3", "H-8.5", "Đỡ", 100, 2, xa="XĐ-22", mong="MT-3", trang_thai="Hiện có", trang_thai_day="Hiện có"),
+        Cot("4", "LT-12C", "Néo thẳng", 105, 0, xa="XNT-22", mong="MT-4", tiep_dia="TĐ-1",
+            trang_thai="Thay mới", trang_thai_day="Sửa chữa"),
+        Cot("5", "LT-12C", "Néo góc", 90, 30, xa="XNG-22", mong="MT-5", tiep_dia="TĐ-1",
+            trang_thai="Hiện có", trang_thai_day="Sửa chữa"),
+        Cot("5/1", "LT-12B", "Đỡ", 110, 0, xa="XĐ-22", mong="MT-3", trang_thai_day="Sửa chữa"),
         Cot("7", "LT-12B", "Đỡ", 135, 0, xa="XĐ-22", mong="MT-3"),
         Cot("8", "LT-12C", "Néo góc", 100, -25, xa="XNG-22", mong="MT-5", tiep_dia="TĐ-1"),
         Cot("9", "LT-12B", "Đỡ", 95, 0, xa="XĐ-22", mong="MT-3"),

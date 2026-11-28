@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .models import CHUC_NANG, Tuyen
+from .models import CHUC_NANG, TRANG_THAI_COT, TRANG_THAI_DAY, Tuyen
 
 
 @dataclass
@@ -43,6 +43,10 @@ def kiem_tra(tuyen: Tuyen, cfg: dict[str, float]) -> list[CanhBao]:
             kq.append(CanhBao("Lỗi", c.ten, "Chưa nhập loại cột"))
         if c.chuc_nang not in CHUC_NANG:
             kq.append(CanhBao("Lỗi", c.ten, f"Chức năng '{c.chuc_nang}' không hợp lệ ({', '.join(CHUC_NANG)})"))
+        if c.trang_thai not in TRANG_THAI_COT:
+            kq.append(CanhBao("Lỗi", c.ten, f"Trạng thái cột '{c.trang_thai}' không hợp lệ ({', '.join(TRANG_THAI_COT)})"))
+        if i > 0 and c.trang_thai_day not in TRANG_THAI_DAY:
+            kq.append(CanhBao("Lỗi", c.ten, f"Trạng thái dây '{c.trang_thai_day}' không hợp lệ ({', '.join(TRANG_THAI_DAY)})"))
         if i > 0 and not dung_xy and (c.khoang_cot is None or c.khoang_cot <= 0):
             kq.append(CanhBao("Lỗi", c.ten, "Thiếu khoảng cột"))
         if c.chuc_nang == "Đỡ" and abs(goc[i]) > cfg["goc_toi_da_cot_do"]:

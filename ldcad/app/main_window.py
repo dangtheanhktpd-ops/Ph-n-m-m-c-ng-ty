@@ -22,7 +22,8 @@ from ..core.bom import ghi_bang_vat_tu
 from ..core.checks import kiem_tra
 from ..core.config import doc_cau_hinh
 from ..core.excel_io import COT_EXCEL, SO_HOC, LoiNhapLieu, chuan_hoa, doc_excel, doc_so, ghi_excel
-from ..core.models import CHUC_NANG, Cot, DuAn, ThongTin, Tuyen
+from ..core.models import CHUC_NANG, TRANG_THAI_COT, TRANG_THAI_DAY, Cot, DuAn, ThongTin, Tuyen
+from ..drawing import kieu_ve as kv
 from ..drawing.plan import xuat_dxf
 
 COT_CHUC_NANG = [a for _, a, _ in COT_EXCEL].index("chuc_nang")
@@ -34,14 +35,20 @@ def dinh_dang_so(v: float) -> str:
     return f"{v:.3f}".rstrip("0").rstrip(".") if v == v else ""
 
 
-class ChucNangDelegate(QStyledItemDelegate):
+class DanhSachDelegate(QStyledItemDelegate):
+    """Ô chọn từ danh sách (chức năng, trạng thái cột, trạng thái dây)."""
+
+    def __init__(self, ds, mac_dinh, parent=None):
+        super().__init__(parent)
+        self.ds, self.mac_dinh = ds, mac_dinh
+
     def createEditor(self, parent, option, index):
         cb = QComboBox(parent)
-        cb.addItems(CHUC_NANG)
+        cb.addItems(self.ds)
         return cb
 
     def setEditorData(self, editor, index):
-        editor.setCurrentText(index.data() or "Đỡ")
+        editor.setCurrentText(index.data() or self.mac_dinh)
 
     def setModelData(self, editor, model, index):
         model.setData(index, editor.currentText())
@@ -77,9 +84,14 @@ class XemTruoc(QGraphicsView):
         span = max(max(xs) - min(xs), max(ys) - min(ys), 50.0)
         r = span * 0.008
         h = span * 0.014
-        but = QPen(QColor("#c00000"), 0)
         sc.addPolygon(QPolygonF(pts), QPen(Qt.NoPen))  # để bbox
         for i in range(len(pts) - 1):
+            _, lt, lw, _ = kv.NET_DAY.get(tuyen.cot[i + 1].trang_thai_day, kv.NET_DAY["Xây mới"])
+            but = QPen(QColor("black"))
+            but.setCosmetic(True)
+            but.setWidthF(1 + lw * 4)               # dày theo độ dày nét in
+            if lt != "CONTINUOUS":
+                but.setStyle(Qt.DashLine)           # nét ẩn – đường dây sửa chữa
             sc.addLine(pts[i].x(), pts[i].y(), pts[i + 1].x(), pts[i + 1].y(), but)
             d = math.dist((pts[i].x(), pts[i].y()), (pts[i + 1].x(), pts[i + 1].y()))
             t = sc.addSimpleText(f"{d:.0f}")
@@ -93,17 +105,17 @@ class XemTruoc(QGraphicsView):
             if i == chon:
                 sc.addEllipse(p.x() - r * 2.5, p.y() - r * 2.5, r * 5, r * 5,
                               QPen(QColor("#ff9900"), 0), QBrush(QColor(255, 153, 0, 80)))
-            to = QBrush(mau) if c.chuc_nang == "Néo góc" else QBrush(QColor("white"))
-            sc.addEllipse(p.x() - r, p.y() - r, 2 * r, 2 * r, pen, to)
-            if c.chuc_nang == "Néo thẳng":
-                sc.addLine(p.x() - r, p.y(), p.x() + r, p.y(), pen)
-                sc.addLine(p.x(), p.y() - r, p.x(), p.y() + r, pen)
-            elif c.chuc_nang == "Néo cuối":
-                tri = QPolygonF([QPointF(p.x() - r * .7, p.y() + r * .4),
-                                 QPointF(p.x() + r * .7, p.y() + r * .4),
-                                 QPointF(p.x(), p.y() - r * .8)])
-                sc.addPolygon(tri, pen)
-            t = sc.addSimpleText(f"C{c.ten}")
+            # ký hiệu như bản vẽ: ● ■ hiện có, ○ xây mới, cột cũ + ○ khi thay mới
+            if c.trang_thai in ("Hiện có", "Thay mới"):
+                if kv.la_cot_vuong(c.loai_cot):
+                    sc.addRect(p.x() - r, p.y() - r, 2 * r, 2 * r, pen, QBrush(mau))
+                else:
+                    sc.addEllipse(p.x() - r, p.y() - r, 2 * r, 2 * r, pen, QBrush(mau))
+                if c.trang_thai == "Thay mới":
+                    sc.addEllipse(p.x() - r * .8, p.y() - r * 3, r * 1.6, r * 1.6, pen, QBrush(QColor("white")))
+            else:
+                sc.addEllipse(p.x() - r, p.y() - r, 2 * r, 2 * r, pen, QBrush(QColor("white")))
+            t = sc.addSimpleText(c.ten)
             t.setFont(QFont("Arial", 1))
             t.setScale(h * 1.2)
             t.setBrush(mau)
@@ -181,12 +193,18 @@ class CuaSoChinh(QMainWindow):
 
         # giữa: bảng
         self.bang = QTableWidget(0, len(COT_EXCEL))
-        ngan = {"Góc lái (độ, + phải / - trái)": "Góc lái (°)"}
+        ngan = {"Góc lái (độ, + phải / - trái)": "Góc lái (°)",
+                "Trạng thái dây (từ cột trước)": "Trạng thái dây"}
         self.bang.setHorizontalHeaderLabels([ngan.get(n, n) for n, _, _ in COT_EXCEL])
         self.bang.horizontalHeaderItem(COT_GOC).setToolTip("+ lái phải, - lái trái")
+        self.bang.horizontalHeaderItem([a for _, a, _ in COT_EXCEL].index("trang_thai_day")).setToolTip(
+            "Đoạn dây từ cột trước tới cột này: Hiện có / Sửa chữa / Xây mới")
         for i, (_, _, w) in enumerate(COT_EXCEL):
             self.bang.setColumnWidth(i, w * 7)
-        self.bang.setItemDelegateForColumn(COT_CHUC_NANG, ChucNangDelegate(self.bang))
+        thuoc_tinh = [a for _, a, _ in COT_EXCEL]
+        for attr, ds, md in (("chuc_nang", CHUC_NANG, "Đỡ"), ("trang_thai", TRANG_THAI_COT, "Xây mới"),
+                             ("trang_thai_day", TRANG_THAI_DAY, "Xây mới")):
+            self.bang.setItemDelegateForColumn(thuoc_tinh.index(attr), DanhSachDelegate(ds, md, self.bang))
         self.bang.itemChanged.connect(self._hen_cap_nhat)
         self.bang.currentCellChanged.connect(lambda r, *_: self._ve(self._chi_so_cot(r)))
         nut_them = QPushButton("+ Thêm cột")
