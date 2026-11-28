@@ -4,7 +4,7 @@ import ezdxf
 import pytest
 from openpyxl import load_workbook
 
-from ldcad.core.bom import ghi_bang_vat_tu, lap_bang_vat_tu
+from ldcad.core.bom import ghi_bang_vat_lieu, lap_bang_vat_tu, lap_liet_ke, tach_ma
 from ldcad.core.checks import kiem_tra
 from ldcad.core.config import MAC_DINH, doc_cau_hinh, tao_file_mac_dinh
 from ldcad.core.excel_io import LoiNhapLieu, doc_excel, ghi_excel
@@ -118,14 +118,76 @@ def test_cau_hinh(tmp_path):
 
 
 # ---------- vật tư ----------
-def test_vat_tu(tmp_path):
+def test_tong_hop_vat_lieu():
     da = du_an_mau()
     ds = {(n, t): sl for n, t, _, sl in lap_bang_vat_tu(da, CFG)}
-    assert ds[("Cột", "LT-12B")] == 5 and ds[("Cột", "LT-12C")] == 4 and ds[("Cột", "H-8.5")] == 1
-    # dây tách theo loại dây từng khoảng cột: 2 khoảng đầu AC-50 (95 + 100 m), còn lại dây chung
-    assert ds[("Dây dẫn", "AC-50")] == pytest.approx(195 * 3 * 1.02, abs=0.1)
-    assert ds[("Dây dẫn", da.thong_tin.day_dan)] == pytest.approx(720 * 3 * 1.02, abs=0.1)
-    ghi_bang_vat_tu(da, CFG, tmp_path / "vt.xlsx")
+    # cột: "2LT-12C" = cột đôi, tính 2 cột; cột hiện có là tận dụng; cột bị thay là thu hồi
+    assert ds[("Cột trồng mới", "LT-12B")] == 3 and ds[("Cột trồng mới", "LT-12C")] == 4
+    assert ds[("Cột tận dụng", "LT-12B")] == 2 and ds[("Cột tận dụng", "H-8.5")] == 1
+    assert ds[("Cột thu hồi", "H-8.5")] == 2
+    assert ("Móng", "Hiện có") not in ds and ds[("Móng", "MT-3")] == 3
+    # "6CN-22+1SĐ-22": tách theo dấu + và số lượng đứng trước mã
+    assert ds[("Cách điện", "CN-22")] == 30 and ds[("Cách điện", "SĐ-22")] == 17
+    assert ds[("Phụ kiện", "KC35-95")] == 21 and ds[("Biển báo", "BB-NN")] == 10
+    # dây: xây mới + cải tạo 720 m × 3 pha × 1,02; thu hồi 305 m × 3 pha; dây giữ nguyên không tính
+    assert ds[("Dây dẫn xây dựng mới", "AC70/11-XLPE")] == pytest.approx(720 * 3 * 1.02, abs=0.1)
+    assert ds[("Dây dẫn thu hồi", "AC-50")] == pytest.approx(305 * 3, abs=0.1)
+    assert not any(n.startswith("Dây") and t == "AC-50 (giữ nguyên)" for n, t in ds)
+
+
+def test_tach_ma_vat_tu():
+    assert tach_ma("3CN-35+2SĐ-35") == [(3, "CN-35"), (2, "SĐ-35")]
+    assert tach_ma("2KH4x120") == [(2, "KH4x120")] and tach_ma("4GN 25-120") == [(4, "GN 25-120")]
+    assert tach_ma("CDLT-1") == [(1, "CDLT-1")] and tach_ma("2NPC.I-8,5-190-5(M)") == [(2, "NPC.I-8,5-190-5(M)")]
+    assert tach_ma("Hiện có") == [] and tach_ma("tận dụng") == [] and tach_ma("") == []
+
+
+def test_liet_ke_tung_cot():
+    da = du_an_mau()
+    r = lap_liet_ke(da.tuyen[0], da.thong_tin.day_dan)
+    assert len(r) == 10 and r[0]["khoang_cot"] is None and r[0]["trang_thai"] == ""
+    c2, c4 = r[1], r[3]
+    # cột hiện có, dây giữ nguyên
+    assert (c2["cot_moi"], c2["cot_cu"], c2["mong"]) == ("tận dụng", "LT-12B", "Hiện có")
+    assert (c2["trang_thai"], c2["day_moi"], c2["day_cu"]) == ("hiện có", "", "AC-50 (giữ nguyên)")
+    # cột thay mới, dây cải tạo
+    assert (c4["ten_cu"], c4["ten"], c4["trang_thai"]) == ("15", "4", "cải tạo")
+    assert (c4["day_moi"], c4["day_cu"]) == ("AC70/11-XLPE", "AC-50")
+    assert (c4["khoang_cot"], c4["cong_don"]) == (105, 300)
+    assert (c4["cot_moi"], c4["cot_cu"], c4["mong"]) == ("LT-12C", "H-8.5", "MT-4")
+    assert r[-1]["cong_don"] == 915
+
+
+def test_file_bang_vat_lieu(tmp_path):
+    da = du_an_mau()
+    wb = load_workbook(ghi_bang_vat_lieu(da, CFG, tmp_path / "vl.xlsx"))
+    assert wb.sheetnames == ["LietKeTungCot", "TongHop"]
+    ws = wb["LietKeTungCot"]
+    assert ws.page_setup.orientation == "landscape" and ws.page_setup.paperSize == 8      # A3 ngang
+    assert ws.print_title_rows == "$2:$3"                                                 # lặp tiêu đề
+    dau = [c.value for c in ws[2] if c.value]
+    assert dau == ["Số cột", "Trạng thái", "Loại dây", "Khoảng cột (m)", "Cộng dồn (m)", "Loại cột", "Móng",
+                   "Xà", "Cổ dề, giằng cột", "Cầu dao cách ly", "Cách điện", "Phụ kiện", "Tiếp địa"]
+    assert ws["A4"].value == "1. TUYẾN MẪU" and ws["B5"].value == "1" and ws.max_row == 14
+    # hạ áp: đúng 19 cột như bảng mẫu
+    da.thong_tin.cap_dien_ap = "0,4 kV"
+    ws = load_workbook(ghi_bang_vat_lieu(da, CFG, tmp_path / "ha.xlsx"))["LietKeTungCot"]
+    dau = [c.value for c in ws[2] if c.value]
+    assert ws.max_column == 19 and dau[-6:] == [
+        "Gông cột, phụ kiện", "Kẹp treo, hãm cáp, cách điện", "Ghíp đấu", "Bịt đầu cáp",
+        "Cắt phá hoàn trả bê tông + chụp đầu cột", "Tiếp địa"]
+    assert "HẠ ÁP" in ws["A1"].value
+
+
+def test_cap_nhieu_loi_khong_nhan_so_pha():
+    from ldcad.core.models import DuAn, ThongTin
+    ds = [Cot("1", "LT10", "Néo cuối"), Cot("2", "LT10", "Đỡ", 40, 0, day="2AL/XLPE4x120", day_cu="VX4x50"),
+          Cot("3", "LT10", "Néo cuối", 60, 0, trang_thai_day="Sửa chữa", day_cu="VX4x50")]
+    da = DuAn(ThongTin(cap_dien_ap="0,4 kV", day_dan="AL/XLPE4x95", so_pha=3), [Tuyen("Lộ 1", 0, ds)])
+    vt = {(n, t): sl for n, t, _, sl in lap_bang_vat_tu(da, CFG)}
+    assert vt[("Dây dẫn xây dựng mới", "AL/XLPE4x120")] == pytest.approx(40 * 2 * 1.02)   # 2 mạch, không ×3
+    assert vt[("Dây dẫn xây dựng mới", "AL/XLPE4x95")] == pytest.approx(60 * 1.02)
+    assert vt[("Dây dẫn thu hồi", "VX4x50")] == pytest.approx(100)
 
 
 # ---------- DXF ----------

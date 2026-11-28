@@ -34,8 +34,23 @@ COT_EXCEL = [
     ("Xà", "xa", 14),
     ("Móng", "mong", 12),
     ("Tiếp địa", "tiep_dia", 12),
+    ("Số cột hiện trạng", "ten_cu", 13),
+    ("Dây hiện trạng (thu hồi)", "day_cu", 15),
+    ("Loại cột hiện trạng", "loai_cot_cu", 14),
+    ("Cổ dề / gông cột", "co_de", 14),
+    ("Cầu dao", "cau_dao", 12),
+    ("Cách điện", "cach_dien", 15),
+    ("Phụ kiện", "phu_kien", 13),
+    ("Biển báo", "bien_bao", 10),
+    ("Kẹp / hãm cáp", "kep", 13),
+    ("Ghíp đấu", "ghip", 12),
+    ("Bịt đầu cáp", "bit_dau_cap", 12),
+    ("Cắt phá hoàn trả", "cat_pha", 14),
     ("Ghi chú", "ghi_chu", 30),
 ]
+# các cột chỉ phục vụ bảng vật liệu (giao diện cho ẩn/hiện cả nhóm)
+COT_VAT_TU = ("xa", "mong", "tiep_dia", "ten_cu", "day_cu", "loai_cot_cu", "co_de", "cau_dao",
+              "cach_dien", "phu_kien", "bien_bao", "kep", "ghip", "bit_dau_cap", "cat_pha")
 SO_HOC = {"khoang_cot", "goc_lai", "x", "y"}
 # tên gọi chấp nhận cho tiêu đề cột (so sánh không phân biệt hoa thường, bỏ phần trong ngoặc)
 BI_DANH = {
@@ -53,6 +68,18 @@ BI_DANH = {
     "mong": ("móng",),
     "tiep_dia": ("tiếp địa",),
     "ghi_chu": ("ghi chú",),
+    "ten_cu": ("số cột hiện trạng", "số cột cũ", "tên cột cũ"),
+    "day_cu": ("dây hiện trạng", "dây thu hồi", "dây cũ"),
+    "loai_cot_cu": ("loại cột hiện trạng", "loại cột cũ"),
+    "co_de": ("cổ dề / gông cột", "cổ dề", "gông cột", "giằng cột", "cổ dề/giằng cột", "cổ dề, giằng cột"),
+    "cau_dao": ("cầu dao", "cầu dao cách ly"),
+    "cach_dien": ("cách điện",),
+    "phu_kien": ("phụ kiện",),
+    "bien_bao": ("biển báo",),
+    "kep": ("kẹp / hãm cáp", "kẹp treo", "kẹp", "hãm cáp", "kẹp treo, hãm cáp"),
+    "ghip": ("ghíp đấu", "ghíp"),
+    "bit_dau_cap": ("bịt đầu cáp",),
+    "cat_pha": ("cắt phá hoàn trả", "cắt phá hoàn trả bê tông"),
 }
 QUAN_TRONG = ("loai_cot", "chuc_nang", "khoang_cot", "goc_lai")
 

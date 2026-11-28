@@ -27,6 +27,20 @@ class Cot:
     trang_thai: str = "Xây mới"       # trạng thái cột, một trong TRANG_THAI_COT
     trang_thai_day: str = "Xây mới"   # đoạn dây từ cột trước tới cột này, một trong TRANG_THAI_DAY
     day: str = ""                     # loại dây của đoạn đó, vd "VX-4x120"; trống = dây dẫn chung của dự án
+    # ---- số liệu cho bảng vật liệu từng vị trí cột (để trống nếu không có) ----
+    # Số lượng ghi liền trước mã: "2KH4x120" = 2 bộ KH4x120; nhiều mã nối bằng "+": "3CN-35+2SĐ-35"
+    ten_cu: str = ""                  # số cột hiện trạng (trước cải tạo)
+    day_cu: str = ""                  # dây hiện trạng thu hồi của đoạn từ cột trước
+    loai_cot_cu: str = ""             # loại cột hiện trạng bị thay (khi cột "Thay mới")
+    co_de: str = ""                   # cổ dề / gông cột / giằng cột
+    cau_dao: str = ""                 # cầu dao cách ly
+    cach_dien: str = ""               # cách điện (sứ, chuỗi néo)
+    phu_kien: str = ""                # phụ kiện khác (kẹp cáp, khóa...)
+    bien_bao: str = ""                # biển báo
+    kep: str = ""                     # kẹp treo / hãm cáp (hạ áp)
+    ghip: str = ""                    # ghíp đấu
+    bit_dau_cap: str = ""             # bịt đầu cáp
+    cat_pha: str = ""                 # cắt phá hoàn trả bê tông + chụp đầu cột
 
 
 @dataclass

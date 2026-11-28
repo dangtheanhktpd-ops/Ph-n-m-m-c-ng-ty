@@ -5,7 +5,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .core.bom import ghi_bang_vat_tu
+from .core.bom import ghi_bang_vat_lieu
 from .core.checks import kiem_tra, kiem_tra_thong_tin
 from .core.config import doc_cau_hinh, doc_cong_ty
 from .core.excel_io import LoiNhapLieu, doc_excel
@@ -47,7 +47,7 @@ def main(argv=None) -> int:
     dxf, ty_le = xuat_dxf(du_an, out / f"{ten}_mat_bang.dxf")
     if ty_le != du_an.thong_tin.ty_le:
         print(f"Lưu ý: tuyến không vừa khổ A3 ở 1/{du_an.thong_tin.ty_le}, đã dùng tỷ lệ 1/{ty_le}")
-    vt = ghi_bang_vat_tu(du_an, cfg, out / f"{ten}_vat_tu.xlsx")
+    vt = ghi_bang_vat_lieu(du_an, cfg, out / f"{ten}_vat_lieu.xlsx")
     print(f"Đã xuất: {dxf}\nĐã xuất: {vt}")
     if a.png:
         print(f"Đã xuất: {xuat_png(dxf, out / f'{ten}_mat_bang.png')}")

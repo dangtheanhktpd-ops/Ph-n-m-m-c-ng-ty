@@ -12,16 +12,17 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFormLayout, QGraphicsScene, QGraphicsView,
+    QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGraphicsScene, QGraphicsView,
     QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
     QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter, QStyledItemDelegate, QTableWidget,
     QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..core.bom import ghi_bang_vat_tu
+from ..core.bom import ghi_bang_vat_lieu
 from ..core.checks import kiem_tra, kiem_tra_thong_tin
 from ..core.config import doc_cau_hinh, doc_cong_ty
-from ..core.excel_io import COT_EXCEL, SO_HOC, LoiNhapLieu, chuan_hoa, doc_excel, doc_so, ghi_excel
+from ..core.excel_io import (COT_EXCEL, COT_VAT_TU, SO_HOC, LoiNhapLieu, chuan_hoa, doc_excel, doc_so,
+                              ghi_excel)
 from ..core.models import CHUC_NANG, TRANG_THAI_COT, TRANG_THAI_DAY, Cot, DuAn, ThongTin, Tuyen
 from ..drawing.quy_cach import DANH_SACH, MAC_DINH, lay_quy_cach
 from ..drawing.plan import xuat_dxf, xuat_pdf
@@ -214,7 +215,9 @@ class CuaSoChinh(QMainWindow):
         # giữa: bảng
         self.bang = QTableWidget(0, len(COT_EXCEL))
         ngan = {"Góc lái (độ, + phải / - trái)": "Góc lái (°)",
-                "Trạng thái dây (từ cột trước)": "Trạng thái dây", "Dây (từ cột trước)": "Loại dây"}
+                "Trạng thái dây (từ cột trước)": "Trạng thái dây", "Dây (từ cột trước)": "Loại dây",
+                "Dây hiện trạng (thu hồi)": "Dây thu hồi", "Loại cột hiện trạng": "Loại cột cũ",
+                "Số cột hiện trạng": "Số cột cũ"}
         self.bang.setHorizontalHeaderLabels([ngan.get(n, n) for n, _, _ in COT_EXCEL])
         self.bang.horizontalHeaderItem(COT_GOC).setToolTip("+ lái phải, - lái trái")
         self.bang.horizontalHeaderItem([a for _, a, _ in COT_EXCEL].index("trang_thai_day")).setToolTip(
@@ -236,6 +239,12 @@ class CuaSoChinh(QMainWindow):
         hb = QHBoxLayout()
         hb.addWidget(QLabel("<b>Số liệu cột</b>"))
         hb.addStretch()
+        self.o_hien_vat_tu = QCheckBox("Hiện cột vật tư")
+        self.o_hien_vat_tu.setToolTip("Các ô phục vụ bảng vật liệu từng vị trí cột: xà, móng, cách điện, "
+                                      "dây thu hồi... Ghi số lượng liền trước mã (2KH4x120), nhiều mã nối bằng +")
+        self.o_hien_vat_tu.setChecked(True)
+        self.o_hien_vat_tu.toggled.connect(self._an_hien_vat_tu)
+        hb.addWidget(self.o_hien_vat_tu)
         hb.addWidget(nut_them)
         hb.addWidget(nut_xoa)
         lg.addLayout(hb)
@@ -266,7 +275,7 @@ class CuaSoChinh(QMainWindow):
         self.nhan_tong = QLabel()
         nut = {}
         for ten, ham in (("Kiểm tra", self.cap_nhat), ("Xuất DXF", self.xuat_dxf), ("Xuất PDF", self.xuat_pdf),
-                         ("Xuất vật tư", self.xuat_vat_tu)):
+                         ("Xuất bảng vật liệu", self.xuat_vat_tu)):
             b = QPushButton(ten)
             b.setMinimumHeight(34)
             b.clicked.connect(ham)
@@ -290,13 +299,18 @@ class CuaSoChinh(QMainWindow):
         doc.setSizes([620, 200])
         self.setCentralWidget(doc)
 
+    def _an_hien_vat_tu(self, hien: bool):
+        thuoc_tinh = [a for _, a, _ in COT_EXCEL]
+        for attr in COT_VAT_TU:
+            self.bang.setColumnHidden(thuoc_tinh.index(attr), not hien)
+
     def _tao_menu(self):
         m = self.menuBar().addMenu("&Tệp")
         for ten, phim, ham in (("Mở Excel…", "Ctrl+O", self.hoi_mo_file),
                                ("Lưu Excel", "Ctrl+S", self.luu),
                                ("Lưu Excel thành…", "Ctrl+Shift+S", self.luu_thanh),
                                ("Xuất DXF…", "Ctrl+E", self.xuat_dxf),
-                               ("Xuất vật tư…", "", self.xuat_vat_tu)):
+                               ("Xuất bảng vật liệu…", "", self.xuat_vat_tu)):
             a = QAction(ten, self)
             if phim:
                 a.setShortcut(phim)
@@ -558,10 +572,10 @@ class CuaSoChinh(QMainWindow):
     def xuat_vat_tu(self):
         if not self._cho_phep_xuat():
             return
-        f, _ = QFileDialog.getSaveFileName(self, "Xuất bảng vật tư", self._ten_goi_y("_vat_tu.xlsx"), "Excel (*.xlsx)")
+        f, _ = QFileDialog.getSaveFileName(self, "Xuất bảng vật liệu", self._ten_goi_y("_vat_lieu.xlsx"), "Excel (*.xlsx)")
         if f:
             du_an = self.du_an()[0]
-            if self._thu(lambda: ghi_bang_vat_tu(du_an, self.cfg, f), "Lỗi xuất vật tư"):
+            if self._thu(lambda: ghi_bang_vat_lieu(du_an, self.cfg, f), "Lỗi xuất bảng vật liệu"):
                 self.statusBar().showMessage(f"Đã xuất {f}", 6000)
 
 

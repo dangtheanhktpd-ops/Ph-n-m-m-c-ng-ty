@@ -7,10 +7,11 @@ Nhập số liệu (Excel hoặc trên giao diện), phần mềm tự kiểm tr
 | Có rồi | Chưa có |
 |---|---|
 | Nhập số liệu (Excel, giao diện), kiểm tra lỗi, cảnh báo | Nền bản đồ địa chính, nhập file khảo sát (mốc 2 – chờ file mẫu) |
-| **Bộ quy cách theo Điện lực**: Thái Nguyên (mặc định), Thái Bình | Bảng vật liệu từng cột, tự chọn bản vẽ chi tiết, liệt kê bản vẽ (mốc 3) |
+| **Bộ quy cách theo Điện lực**: Thái Nguyên (mặc định), Thái Bình | Tự chọn bản vẽ chi tiết theo mã vật tư, liệt kê bản vẽ (mốc 3) |
+| **Bảng vật liệu**: liệt kê từng vị trí cột (theo mẫu Thái Nguyên) + tổng hợp khối lượng | Bảng vật liệu theo mẫu Thái Bình |
 | Mặt bằng tuyến A3: nét, ký hiệu, nhãn cột, ghi chú dây, ô Ghi Chú theo từng quy cách | Mặt cắt dọc (mốc 4) |
 | **Khung tên đứng tên PTMC** (tên công ty, chức danh lấy từ `templates/cong_ty.xlsx`) | Trạm biến áp, file cài .exe (mốc 5) |
-| Xuất DXF (cài sẵn trang in A3), PDF A3, ảnh xem trước, bảng vật tư sơ bộ | Logo công ty trong khung tên; tuyến dài chia nhiều tờ |
+| Xuất DXF (cài sẵn trang in A3), PDF A3, ảnh xem trước | Logo công ty trong khung tên; tuyến dài chia nhiều tờ |
 
 > **Lưu ý:** kích thước khung tên, cỡ chữ, nét đo từ bản scan (sai số ~0,1–0,5 mm) – cần đối chiếu file DWG/DXF gốc.
 > Các ngưỡng kiểm tra trong `templates/cau_hinh.xlsx` (khoảng cột tối đa 120 m, góc lái tối đa cột đỡ 5°, khoảng néo 1000 m, hệ số dây 1,02) là **giả định để chạy thử – cần xác minh** theo quy phạm và thiết kế điển hình trước khi dùng thật.
@@ -36,6 +37,18 @@ python -m ldcad.cli samples\mau_10_cot.xlsx -o output --png --pdf   # xuất DXF
 - Nếu **mọi** cột có X, Y thì vẽ theo tọa độ (quy ước VN-2000: **X = Bắc, Y = Đông**); ngược lại vẽ theo khoảng cột + góc lái.
 - **Trạng thái cột**: Hiện có / Xây mới / Thay mới. **Trạng thái dây** (đoạn từ cột trước tới cột này): Hiện có / Sửa chữa / Xây mới.
 - **Loại dây** (đoạn từ cột trước): vd `VX-4x120`; để trống thì lấy dây dẫn chung của dự án.
+- **Nhóm cột vật tư** (ẩn/hiện bằng ô "Hiện cột vật tư" trên giao diện): xà, móng, tiếp địa, số cột hiện trạng, dây thu hồi, loại cột hiện trạng, cổ dề/gông cột, cầu dao, cách điện, phụ kiện, biển báo, kẹp/hãm cáp, ghíp đấu, bịt đầu cáp, cắt phá hoàn trả.
+
+## Bảng vật liệu
+
+Nút **Xuất bảng vật liệu** (hoặc chạy dòng lệnh) ghi file `*_vat_lieu.xlsx` gồm 2 sheet:
+
+1. **LietKeTungCot** – liệt kê vật liệu từng vị trí cột, dựng theo bảng trong bộ bản vẽ mẫu Thái Nguyên, in A3 ngang, lặp tiêu đề mỗi trang.
+   - Hạ áp (≤ 1 kV): đúng 19 cột của bảng mẫu – số cột hiện trạng/mới, trạng thái, loại dây XDM/hiện trạng (thu hồi), khoảng cột, cộng dồn, loại cột XDM/hiện trạng, móng, gông cột – phụ kiện, kẹp – cách điện, ghíp đấu, bịt đầu cáp, cắt phá hoàn trả, tiếp địa.
+   - Trung áp: cùng cách trình bày; nhóm vật tư là xà, cổ dề/giằng cột, cầu dao cách ly, cách điện, phụ kiện, tiếp địa (lấy theo bảng mặt cắt dọc của bộ mẫu – bộ mẫu không có bảng riêng cho trung áp).
+2. **TongHop** – tổng hợp khối lượng theo mã vật tư (sơ bộ, kỹ sư soát lại trước khi đưa vào dự toán).
+
+Quy ước nhập ô vật tư (sheet Cot, nhóm cột "vật tư"): số đứng liền trước mã là số lượng (`2KH4x120` = 2 bộ; `2LT10` = cột đôi, tính 2 cột), nhiều mã nối bằng `+` (`3CN-35+2SĐ-35`). Cột "Hiện có" ghi *tận dụng*, móng *Hiện có*; cột "Thay mới" ghi loại cột cũ ở ô *Loại cột hiện trạng* (tính thu hồi). Dây: đoạn "Hiện có" ghi *(giữ nguyên)* và không tính khối lượng; dây đơn nhân số pha, cáp nhiều lõi (mã dạng `4x120`) tính theo mét cáp; hệ số dây 1,02 là giả định.
 
 ## Quy cách thể hiện theo Điện lực
 
@@ -69,7 +82,7 @@ Ký hiệu vuông dùng cho loại cột bắt đầu bằng H, T (vd `H-8.5`, `
 ## Cấu trúc
 
 ```
-ldcad/core/     mô hình dữ liệu, đọc/ghi Excel, kiểm tra, vật tư
+ldcad/core/     mô hình dữ liệu, đọc/ghi Excel, kiểm tra, bảng vật liệu (bom.py)
 ldcad/drawing/  plan.py = vẽ tuyến + layout; quy_cach/ = bộ quy cách từng Điện lực (nét, ký hiệu, nhãn, khung tên)
 ldcad/app/      giao diện PySide6
 templates/      cau_hinh.xlsx = ngưỡng kiểm tra; cong_ty.xlsx = hồ sơ đơn vị thiết kế (Excel, tự sửa)

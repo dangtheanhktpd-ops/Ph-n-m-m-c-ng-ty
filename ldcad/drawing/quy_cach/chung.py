@@ -16,9 +16,10 @@ Tiêu chuẩn tham chiếu (tra 28/11/2026, CHƯA xác minh hiệu lực hiện 
 from __future__ import annotations
 
 import math
-import re
 
 from ezdxf.enums import TextEntityAlignment as CL
+
+from ...core.dien_ap import cap_dien_ap_kv, nhom_dien_ap  # noqa: F401 – dùng lại ở các bộ quy cách
 
 # ---- Phông chữ (tên kiểu chữ trong DXF -> file font) ----
 KIEU_CHU = {
@@ -52,24 +53,6 @@ def rong_chu(text: str, h: float, dam: bool = False, he_so: float = 1.0) -> floa
     em = h / 0.716                      # chiều cao chữ hoa Arial = 0,716 em
     w = sum((0.28 if c in hep else 0.60 if c.isupper() else 0.556) for c in text) * em
     return w * (1.05 if dam else 1.0) * he_so
-
-
-def cap_dien_ap_kv(text: str) -> float | None:
-    """'22 kV' -> 22.0 ; '0,4kV' -> 0.4 ; '380V' / '380/220 V' -> 0.38 ; không đọc được -> None.
-    Không ghi đơn vị thì hiểu là kV."""
-    m = re.search(r"(\d+(?:[.,]\d+)?)(?:\s*/\s*\d+(?:[.,]\d+)?)?\s*(kv|v)?", (text or "").lower())
-    if not m:
-        return None
-    u = float(m.group(1).replace(",", "."))
-    return u / 1000 if m.group(2) == "v" else u
-
-
-def nhom_dien_ap(text: str) -> str:
-    """'HẠ ÁP' (≤ 1 kV) | 'TRUNG ÁP' (≤ 35 kV) | 'CAO ÁP' | '' nếu không rõ."""
-    u = cap_dien_ap_kv(text)
-    if u is None:
-        return ""
-    return "HẠ ÁP" if u <= 1 else "TRUNG ÁP" if u <= 35 else "CAO ÁP"
 
 
 def chia_dong(text: str, so_dong: int, toi_da: int = 42, can_giua: bool = False) -> list[str]:

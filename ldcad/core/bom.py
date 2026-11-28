@@ -1,50 +1,286 @@
-"""Bảng thống kê vật tư sơ bộ (mốc 1: đếm theo số liệu nhập)."""
+"""Bảng vật liệu.
+
+1. LIỆT KÊ VẬT LIỆU TỪNG VỊ TRÍ CỘT – dựng theo bảng trong bộ bản vẽ mẫu khu vực Thái Nguyên
+   (phần đường dây hạ áp): số cột hiện trạng / mới, trạng thái, loại dây XDM / hiện trạng (thu hồi),
+   khoảng cột, cộng dồn, loại cột XDM / hiện trạng, móng, gông cột – phụ kiện, kẹp – cách điện,
+   ghíp đấu, bịt đầu cáp, cắt phá hoàn trả, tiếp địa. In A3 ngang, lặp tiêu đề mỗi trang.
+   Đường dây trung áp: cùng cách trình bày, nhóm cột vật tư lấy theo bảng mặt cắt dọc của bộ mẫu
+   (xà, cổ dề/giằng cột, cầu dao cách ly, cách điện, phụ kiện) – bộ mẫu không có bảng riêng cho trung áp.
+
+2. TỔNG HỢP KHỐI LƯỢNG – cộng theo mã vật tư. Quy ước đọc ô vật tư:
+   - số đứng liền trước mã là số lượng: "2KH4x120" = 2 × KH4x120; "2LT10" = cột đôi = 2 cột LT10;
+   - nhiều mã nối bằng dấu "+": "3CN-35+2SĐ-35".
+   Đây là bảng SƠ BỘ để đối chiếu, kỹ sư phải soát trước khi đưa vào dự toán.
+"""
 from __future__ import annotations
 
-from collections import Counter
+import re
 from pathlib import Path
 
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Alignment, Border, Font, Side
+from openpyxl.utils import get_column_letter
 
-from .models import DuAn
+from .dien_ap import nhom_dien_ap
+from .models import DuAn, Tuyen
+
+TRANG_THAI_DAY_GHI = {"Hiện có": "hiện có", "Sửa chữa": "cải tạo", "Xây mới": "xây dựng mới"}
+KHONG_TINH = {"", "hiện có", "tận dụng", "cột tba"}     # chữ trong ô vật tư không phải mã vật tư
+
+# ---- cấu trúc cột của bảng liệt kê: (tiêu đề nhóm, [(tiêu đề con, khóa, độ rộng)]) ----
+_DAU = [
+    ("Số cột", [("Số cột hiện trạng", "ten_cu", 15), ("số cột mới", "ten", 9)]),
+    ("Trạng thái", [("", "trang_thai", 14)]),
+    ("Loại dây", [("XDM", "day_moi", 26), ("Hiện trạng (thu hồi)", "day_cu", 15)]),
+    ("Khoảng cột (m)", [("", "khoang_cot", 8)]),
+    ("Cộng dồn (m)", [("", "cong_don", 8)]),
+    ("Loại cột", [("XDM", "cot_moi", 22), ("Hiện trạng", "cot_cu", 12)]),
+    ("Móng", [("", "mong", 13)]),
+]
+_HA_AP = _DAU + [
+    ("Gông cột, phụ kiện", [("", "co_de", 12), ("", "phu_kien", 11), ("", "bien_bao", 10)]),
+    ("Kẹp treo, hãm cáp, cách điện", [("", "kep", 11), ("", "cach_dien", 11)]),
+    ("Ghíp đấu", [("", "ghip", 12)]),
+    ("Bịt đầu cáp", [("", "bit_dau_cap", 11)]),
+    ("Cắt phá hoàn trả bê tông + chụp đầu cột", [("", "cat_pha", 16)]),
+    ("Tiếp địa", [("", "tiep_dia", 9)]),
+]
+_TRUNG_AP = _DAU + [
+    ("Xà", [("", "xa", 18)]),
+    ("Cổ dề, giằng cột", [("", "co_de", 13)]),
+    ("Cầu dao cách ly", [("", "cau_dao", 12)]),
+    ("Cách điện", [("", "cach_dien", 17)]),
+    ("Phụ kiện", [("", "phu_kien", 13), ("", "bien_bao", 10)]),
+    ("Tiếp địa", [("", "tiep_dia", 9)]),
+]
+
+# nhóm vật tư trong bảng tổng hợp: (tên nhóm, khóa trong dòng liệt kê, đơn vị)
+_NHOM_TONG_HOP = [
+    ("Móng", "mong", "móng"), ("Xà", "xa", "bộ"), ("Cổ dề / gông cột", "co_de", "bộ"),
+    ("Cầu dao cách ly", "cau_dao", "bộ"), ("Cách điện", "cach_dien", "bộ"),
+    ("Phụ kiện", "phu_kien", "bộ"), ("Biển báo", "bien_bao", "cái"), ("Kẹp / hãm cáp", "kep", "bộ"),
+    ("Ghíp đấu", "ghip", "cái"), ("Bịt đầu cáp", "bit_dau_cap", "cái"),
+    ("Cắt phá hoàn trả", "cat_pha", "vị trí"), ("Tiếp địa", "tiep_dia", "bộ"),
+]
 
 
-def lap_bang_vat_tu(du_an: DuAn, cfg: dict[str, float]) -> list[tuple[str, str, str, float]]:
-    """Trả về danh sách (nhóm, tên vật tư, đơn vị, số lượng)."""
-    dong: list[tuple[str, str, str, float]] = []
-    for tuyen in du_an.tuyen:
-        for nhom, attr, dv in (("Cột", "loai_cot", "cột"), ("Xà", "xa", "bộ"),
-                               ("Móng", "mong", "móng"), ("Tiếp địa", "tiep_dia", "bộ")):
-            dem = Counter(getattr(c, attr) for c in tuyen.cot if getattr(c, attr))
-            for ten, sl in sorted(dem.items()):
-                dong.append((nhom, ten, dv, float(sl)))
-        # dây dẫn: cộng theo loại dây của từng khoảng cột (trống = dây dẫn chung của dự án)
-        so_pha = du_an.thong_tin.so_pha
-        theo_loai: dict[str, float] = {}
-        for c, d in zip(tuyen.cot[1:], tuyen.khoang_cot_thuc()):
-            loai = c.day or du_an.thong_tin.day_dan
-            theo_loai[loai] = theo_loai.get(loai, 0.0) + d
-        for loai, dai in theo_loai.items():
-            dong.append(("Dây dẫn", loai, "m", round(dai * so_pha * cfg["he_so_day"], 1)))
+def la_ha_ap(du_an: DuAn) -> bool:
+    return nhom_dien_ap(du_an.thong_tin.cap_dien_ap) == "HẠ ÁP"
+
+
+def cau_truc_cot(du_an: DuAn):
+    return _HA_AP if la_ha_ap(du_an) else _TRUNG_AP
+
+
+def tach_ma(o: str) -> list[tuple[float, str]]:
+    """'3CN-35+2SĐ-35' -> [(3, 'CN-35'), (2, 'SĐ-35')] ; 'CDLT-1' -> [(1, 'CDLT-1')] ; 'Hiện có' -> []."""
+    kq = []
+    for phan in (o or "").split("+"):
+        phan = phan.strip()
+        if phan.lower() in KHONG_TINH:
+            continue
+        m = re.match(r"^(\d+)\s*(?=[A-ZĐ])(.+)$", phan)
+        kq.append((float(m.group(1)), m.group(2).strip()) if m else (1.0, phan))
+    return kq
+
+
+def lap_liet_ke(tuyen: Tuyen, day_dan: str) -> list[dict]:
+    """Mỗi cột một dòng (dict theo khóa của cấu trúc cột)."""
+    dong = []
+    cong_don = 0.0
+    kc = [None] + tuyen.khoang_cot_thuc()
+    for i, c in enumerate(tuyen.cot):
+        co_san = c.trang_thai == "Hiện có"
+        day_co_san = c.trang_thai_day == "Hiện có"
+        if i > 0:
+            cong_don += kc[i]
+        dong.append({
+            "ten_cu": c.ten_cu, "ten": c.ten,
+            "trang_thai": TRANG_THAI_DAY_GHI.get(c.trang_thai_day, c.trang_thai_day) if i > 0 else "",
+            # dây giữ nguyên thì ghi ở cột hiện trạng, không ghi XDM
+            "day_moi": "" if (i == 0 or day_co_san) else (c.day or day_dan),
+            "day_cu": "" if i == 0 else (f"{c.day or day_dan} (giữ nguyên)" if day_co_san else c.day_cu),
+            "khoang_cot": round(kc[i]) if i > 0 else None,
+            "cong_don": round(cong_don) if i > 0 else None,
+            "cot_moi": "tận dụng" if co_san else c.loai_cot,
+            "cot_cu": c.loai_cot if co_san else c.loai_cot_cu,
+            "mong": c.mong or ("Hiện có" if co_san else ""),
+            "xa": c.xa, "co_de": c.co_de, "cau_dao": c.cau_dao, "cach_dien": c.cach_dien,
+            "phu_kien": c.phu_kien, "bien_bao": c.bien_bao, "kep": c.kep, "ghip": c.ghip,
+            "bit_dau_cap": c.bit_dau_cap, "cat_pha": c.cat_pha, "tiep_dia": c.tiep_dia,
+        })
     return dong
 
 
-def ghi_bang_vat_tu(du_an: DuAn, cfg: dict[str, float], path: str | Path) -> Path:
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "VatTu"
-    ws.append([f"BẢNG THỐNG KÊ VẬT TƯ SƠ BỘ – {du_an.thong_tin.ten_cong_trinh}"])
-    ws.append(["STT", "Nhóm", "Tên vật tư", "Đơn vị", "Số lượng"])
-    for c in ws[1] + ws[2]:
-        c.font = Font(bold=True)
+def _so_soi(loai_day: str, so_pha: int) -> int:
+    """Cáp vặn xoắn / cáp nhiều lõi (mã có '4x120', '2x35'...) tính theo mét cáp; dây đơn nhân số pha."""
+    return 1 if re.search(r"\dx\d", loai_day) else so_pha
+
+
+def lap_bang_vat_tu(du_an: DuAn, cfg: dict[str, float]) -> list[tuple[str, str, str, float]]:
+    """Tổng hợp khối lượng: danh sách (nhóm, mã vật tư, đơn vị, số lượng)."""
+    cong: dict[tuple[str, str, str], float] = {}
+
+    def them(nhom, ma, dv, sl):
+        if ma and sl:
+            cong[(nhom, ma, dv)] = cong.get((nhom, ma, dv), 0.0) + sl
+
+    so_pha = du_an.thong_tin.so_pha
+    for tuyen in du_an.tuyen:
+        kc = [0.0] + tuyen.khoang_cot_thuc()
+        for i, (c, r) in enumerate(zip(tuyen.cot, lap_liet_ke(tuyen, du_an.thong_tin.day_dan))):
+            for sl, ma in tach_ma(r["cot_moi"]):
+                them("Cột trồng mới", ma, "cột", sl)
+            if c.trang_thai == "Hiện có":
+                for sl, ma in tach_ma(c.loai_cot):
+                    them("Cột tận dụng", ma, "cột", sl)
+            else:
+                for sl, ma in tach_ma(c.loai_cot_cu):
+                    them("Cột thu hồi", ma, "cột", sl)
+            for nhom, khoa, dv in _NHOM_TONG_HOP:
+                for sl, ma in tach_ma(r[khoa]):
+                    them(nhom, ma, dv, sl)
+            if i > 0 and c.trang_thai_day != "Hiện có":          # dây giữ nguyên không tính khối lượng
+                for sl, ma in tach_ma(r["day_moi"]):              # "2AL/XLPE4x120" = 2 mạch
+                    them("Dây dẫn xây dựng mới", ma, "m", kc[i] * sl * _so_soi(ma, so_pha) * cfg["he_so_day"])
+                for sl, ma in tach_ma(r["day_cu"]):
+                    them("Dây dẫn thu hồi", ma, "m", kc[i] * sl * _so_soi(ma, so_pha))
+    thu_tu = ["Cột trồng mới", "Cột tận dụng", "Cột thu hồi"] + [n for n, _, _ in _NHOM_TONG_HOP] + \
+             ["Dây dẫn xây dựng mới", "Dây dẫn thu hồi"]
+    return [(n, ma, dv, round(sl, 1)) for (n, ma, dv), sl in
+            sorted(cong.items(), key=lambda kv: (thu_tu.index(kv[0][0]), kv[0][1]))]
+
+
+# ---------------- ghi Excel ----------------
+_VIEN = Side(style="thin", color="000000")
+_KHUNG = Border(left=_VIEN, right=_VIEN, top=_VIEN, bottom=_VIEN)
+_PHONG = "Times New Roman"
+
+
+def _trang_in_a3(ws, hang_lap: str) -> None:
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.paperSize = 8                      # A3
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_title_rows = hang_lap                   # lặp tiêu đề mỗi trang
+    ws.page_margins.left = ws.page_margins.right = 0.4
+    ws.page_margins.top = ws.page_margins.bottom = 0.5
+    ws.oddFooter.center.text = "Trang &P/&N"
+
+
+def _ghi_liet_ke(ws, du_an: DuAn) -> None:
+    cau_truc = cau_truc_cot(du_an)
+    khoa = [k for _, con in cau_truc for _, k, _ in con]
+    n = len(khoa)
+    nhom = "HẠ ÁP" if la_ha_ap(du_an) else "TRUNG ÁP"
+    ws.cell(1, 1, f"LIỆT KÊ VẬT LIỆU TỪNG VỊ TRÍ CỘT ĐƯỜNG DÂY {nhom}"
+                  + (f" – {du_an.thong_tin.ten_cong_trinh}" if du_an.thong_tin.ten_cong_trinh else ""))
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n)
+    ws.cell(1, 1).font = Font(name=_PHONG, size=13, bold=True)
+    ws.cell(1, 1).alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 24
+
+    giua = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    col = 1
+    for tieu_de, con in cau_truc:                    # tiêu đề 2 tầng (hàng 2–3)
+        co_con = any(t for t, _, _ in con)
+        ws.cell(2, col, tieu_de)
+        if co_con:
+            ws.merge_cells(start_row=2, start_column=col, end_row=2, end_column=col + len(con) - 1)
+            for j, (t, _, _) in enumerate(con):
+                ws.cell(3, col + j, t)
+        elif len(con) == 1:
+            ws.merge_cells(start_row=2, start_column=col, end_row=3, end_column=col)
+        else:                                        # nhóm nhiều cột không có tiêu đề con
+            ws.merge_cells(start_row=2, start_column=col, end_row=2, end_column=col + len(con) - 1)
+        for j, (_, _, rong) in enumerate(con):
+            ws.column_dimensions[get_column_letter(col + j)].width = rong
+        col += len(con)
+    ws.row_dimensions[2].height = 44
+    ws.row_dimensions[3].height = 34
+    for r in (2, 3):
+        for c in range(1, n + 1):
+            o = ws.cell(r, c)
+            o.font = Font(name=_PHONG, size=11)
+            o.alignment = giua
+            o.border = _KHUNG
+
+    r = 4
+    for stt, tuyen in enumerate(du_an.tuyen, start=1):
+        ws.cell(r, 1, f"{stt}. {tuyen.ten.upper()}")  # dòng nhóm theo tuyến / lộ
+        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
+        for c in range(1, n + 1):
+            ws.cell(r, c).border = _KHUNG
+        ws.cell(r, 1).font = Font(name=_PHONG, size=11, bold=True)
+        ws.row_dimensions[r].height = 20
+        r += 1
+        for d in lap_liet_ke(tuyen, du_an.thong_tin.day_dan):
+            for c, k in enumerate(khoa, start=1):
+                o = ws.cell(r, c, d[k])
+                if isinstance(d[k], str) and d[k].startswith("="):
+                    o.data_type = "s"
+                o.font = Font(name=_PHONG, size=11)
+                o.border = _KHUNG
+                o.alignment = Alignment(horizontal="left" if k in ("ten_cu", "ten") else "center",
+                                        vertical="center", shrink_to_fit=True)
+            ws.row_dimensions[r].height = 20
+            r += 1
+    ws.freeze_panes = "A4"
+    _trang_in_a3(ws, "2:3")
+
+
+def _ghi_tong_hop(ws, du_an: DuAn, cfg: dict[str, float]) -> None:
+    ws.append([f"TỔNG HỢP KHỐI LƯỢNG VẬT LIỆU (SƠ BỘ) – {du_an.thong_tin.ten_cong_trinh}"])
+    ws.append(["STT", "Nhóm", "Mã vật tư", "Đơn vị", "Số lượng"])
     for i, (nhom, ten, dv, sl) in enumerate(lap_bang_vat_tu(du_an, cfg), start=1):
         ws.append([i, nhom, ten, dv, sl])
-    ws.append([])
-    ws.append(["Ghi chú: dây dẫn = chiều dài tuyến × số pha × hệ số dây "
-               f"({cfg['he_so_day']:g}, giả định – cần xác minh). Chưa gồm phụ kiện, sứ, khóa néo."])
-    for col, w in zip("ABCDE", (6, 12, 30, 8, 12)):
+        if isinstance(ten, str) and ten.startswith("="):
+            ws.cell(ws.max_row, 3).data_type = "s"
+    cuoi = ws.max_row
+    for row in ws.iter_rows(min_row=2, max_row=cuoi, max_col=5):
+        for o in row:
+            o.font = Font(name=_PHONG, size=11, bold=o.row == 2)
+            o.border = _KHUNG
+    ws["A1"].font = Font(name=_PHONG, size=13, bold=True)
+    ghi_chu = [
+        "Ghi chú:",
+        "- Số đứng liền trước mã là số lượng (2KH4x120 = 2 bộ KH4x120; 2LT10 = cột đôi, tính 2 cột); nhiều mã nối bằng dấu +.",
+        f"- Dây dẫn xây dựng mới = chiều dài khoảng cột × số mạch × hệ số dây {cfg['he_so_day']:g} "
+        "(giả định – cần xác minh); dây đơn nhân thêm số pha, cáp nhiều lõi (mã có dạng 4x120) tính theo mét cáp.",
+        "- Dây thu hồi tính theo chiều dài khoảng cột, không nhân hệ số dây. Dây hiện có giữ nguyên không tính.",
+        "- Bảng sơ bộ để đối chiếu; kỹ sư soát lại trước khi đưa vào dự toán.",
+    ]
+    for i, dong in enumerate(ghi_chu):               # ghi chú gộp ngang bảng, tự xuống dòng
+        r = cuoi + 2 + i
+        o = ws.cell(r, 1, dong)
+        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=5)
+        o.font = Font(name=_PHONG, size=10, italic=i > 0, bold=i == 0)
+        o.alignment = Alignment(wrap_text=True, vertical="top")
+        ws.row_dimensions[r].height = 15 * max(1, -(-len(dong) // 95))
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=5)
+    ws["A1"].alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[1].height = 36
+    for row in ws.iter_rows(min_row=2, max_row=cuoi, max_col=5):
+        row[0].alignment = Alignment(horizontal="center")
+        row[3].alignment = Alignment(horizontal="center")
+    for col, w in zip("ABCDE", (6, 26, 30, 10, 12)):
         ws.column_dimensions[col].width = w
+    ws.page_setup.paperSize = 9                      # A4 đứng, vừa 1 trang ngang
+    ws.page_setup.orientation = "portrait"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_title_rows = "2:2"
+
+
+def ghi_bang_vat_lieu(du_an: DuAn, cfg: dict[str, float], path: str | Path) -> Path:
+    """Ghi file Excel 2 sheet: liệt kê từng vị trí cột (A3 ngang) + tổng hợp khối lượng."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "LietKeTungCot"
+    _ghi_liet_ke(ws, du_an)
+    _ghi_tong_hop(wb.create_sheet("TongHop"), du_an, cfg)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return Path(path)
