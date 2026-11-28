@@ -21,12 +21,17 @@ from PySide6.QtWidgets import (
 from ..core.bom import ghi_bang_vat_tu
 from ..core.checks import kiem_tra
 from ..core.config import doc_cau_hinh
-from ..core.excel_io import COT_EXCEL, SO_HOC, LoiNhapLieu, doc_excel, ghi_excel
+from ..core.excel_io import COT_EXCEL, SO_HOC, LoiNhapLieu, chuan_hoa, doc_excel, doc_so, ghi_excel
 from ..core.models import CHUC_NANG, Cot, DuAn, ThongTin, Tuyen
 from ..drawing.plan import xuat_dxf
 
 COT_CHUC_NANG = [a for _, a, _ in COT_EXCEL].index("chuc_nang")
 COT_GOC = [a for _, a, _ in COT_EXCEL].index("goc_lai")
+
+
+def dinh_dang_so(v: float) -> str:
+    """Hiện số đủ chính xác (tọa độ VN-2000 có 7 chữ số), bỏ số 0 thừa."""
+    return f"{v:.3f}".rstrip("0").rstrip(".") if v == v else ""
 
 
 class ChucNangDelegate(QStyledItemDelegate):
@@ -150,7 +155,8 @@ class CuaSoChinh(QMainWindow):
         form = QFormLayout()
         for nhan, attr in (("Công trình", "ten_cong_trinh"), ("Địa điểm", "dia_diem"),
                            ("Cấp điện áp", "cap_dien_ap"), ("Dây dẫn", "day_dan"),
-                           ("Đơn vị TK", "don_vi_thiet_ke")):
+                           ("Đơn vị cấp trên", "don_vi_cap_tren"), ("Đơn vị TK", "don_vi_thiet_ke"),
+                           ("Thời gian", "thoi_gian"), ("Bản vẽ số", "so_ban_ve")):
             o = QLineEdit()
             o.textEdited.connect(self._hen_cap_nhat)
             self.o_tt[attr] = o
@@ -182,7 +188,7 @@ class CuaSoChinh(QMainWindow):
             self.bang.setColumnWidth(i, w * 7)
         self.bang.setItemDelegateForColumn(COT_CHUC_NANG, ChucNangDelegate(self.bang))
         self.bang.itemChanged.connect(self._hen_cap_nhat)
-        self.bang.currentCellChanged.connect(lambda r, *_: self._ve(r))
+        self.bang.currentCellChanged.connect(lambda r, *_: self._ve(self._chi_so_cot(r)))
         nut_them = QPushButton("+ Thêm cột")
         nut_them.clicked.connect(self.them_cot)
         nut_xoa = QPushButton("– Xóa cột")
@@ -270,7 +276,8 @@ class CuaSoChinh(QMainWindow):
         self.o_ty_le.setValue(tt.ty_le)
         t = du_an.tuyen[0] if du_an.tuyen else Tuyen()
         self.ten_tuyen = t.ten
-        self.o_huong.setText(f"{t.huong_dau:g}")
+        self.o_huong.setText(dinh_dang_so(t.huong_dau))
+        self._canh_bao_nhap = list(du_an.canh_bao_nhap)
         self.bang.setRowCount(0)
         for c in t.cot:
             self._them_dong(c)
@@ -282,41 +289,44 @@ class CuaSoChinh(QMainWindow):
         self.bang.insertRow(r)
         for j, (_, attr, _) in enumerate(COT_EXCEL):
             v = getattr(c, attr)
-            s = "" if v is None else (f"{v:g}" if isinstance(v, float) else str(v))
+            s = "" if v is None else (dinh_dang_so(v) if isinstance(v, float) else str(v))
             self.bang.setItem(r, j, QTableWidgetItem(s))
 
     def du_an(self) -> tuple[DuAn, list[str]]:
-        """Đọc bảng -> mô hình. Trả về (dự án, lỗi định dạng)."""
+        """Đọc bảng -> mô hình. Trả về (dự án, lỗi định dạng).
+        Ghi lại self._dong_cot: dòng bảng -> chỉ số cột trong tuyến (-1 nếu bỏ qua)."""
         loi = []
         ds = []
+        self._dong_cot = []
         for r in range(self.bang.rowCount()):
             d = {}
             for j, (nhan, attr, _) in enumerate(COT_EXCEL):
                 it = self.bang.item(r, j)
-                s = it.text().strip() if it else ""
+                s = chuan_hoa(it.text()) if it else ""
                 if attr in SO_HOC:
-                    if s:
-                        try:
-                            d[attr] = float(s.replace(",", "."))
-                        except ValueError:
-                            loi.append(f"[Lỗi] Dòng {r + 1}, '{nhan}': '{s}' không phải số")
-                            d[attr] = None
-                    else:
+                    try:
+                        d[attr] = doc_so(s, f"Dòng {r + 1}, '{nhan}'")
+                    except LoiNhapLieu as e:
+                        loi.append(f"[Lỗi] {e}")
                         d[attr] = None
                 else:
                     d[attr] = s
             if not d["ten"]:
+                self._dong_cot.append(-1)
+                if any(v not in (None, "") for v in d.values()):
+                    loi.append(f"[Lỗi] Dòng {r + 1} có số liệu nhưng thiếu tên cột")
                 continue
+            self._dong_cot.append(len(ds))
             d["goc_lai"] = d["goc_lai"] or 0.0
             d["chuc_nang"] = d["chuc_nang"] or "Đỡ"
             ds.append(Cot(**d))
         tt = ThongTin(**{a: o.text() for a, o in self.o_tt.items()},
                       so_pha=self.o_so_pha.value(), ty_le=self.o_ty_le.value())
         try:
-            huong = float(self.o_huong.text().replace(",", ".") or 0)
-        except ValueError:
+            huong = doc_so(self.o_huong.text(), "Hướng đoạn đầu") or 0.0
+        except LoiNhapLieu as e:
             huong = 0.0
-            loi.append("[Lỗi] Hướng đoạn đầu không phải số")
+            loi.append(f"[Lỗi] {e}")
         return DuAn(thong_tin=tt, tuyen=[Tuyen(self.ten_tuyen, huong, ds)]), loi
 
     # ---------- cập nhật ----------
@@ -330,8 +340,14 @@ class CuaSoChinh(QMainWindow):
         cbs = kiem_tra(t, self.cfg)
         self.ds_canh_bao.clear()
         self._loi_cot = {c.cot for c in cbs if c.cot}
+        for s in getattr(self, "_canh_bao_nhap", []):
+            it = QListWidgetItem(f"[Khi đọc file] {s}")
+            it.setForeground(QColor("#b36b00"))
+            self.ds_canh_bao.addItem(it)
         for s in loi:
-            self.ds_canh_bao.addItem(QListWidgetItem(s))
+            it = QListWidgetItem(s)
+            it.setForeground(QColor("#c00000"))
+            self.ds_canh_bao.addItem(it)
         for c in cbs:
             it = QListWidgetItem(str(c))
             it.setData(Qt.UserRole, c.cot)
@@ -343,7 +359,11 @@ class CuaSoChinh(QMainWindow):
         self.nhan_tong.setText(f"{len(t.cot)} cột · {t.chieu_dai():,.0f} m\n"
                                f"{self.so_loi} lỗi · {len(cbs) - self.so_loi + len(loi)} cảnh báo")
         self._cap_nhat_cay(du_an)
-        self._ve(self.bang.currentRow(), t)
+        self._ve(self._chi_so_cot(self.bang.currentRow()), t)
+
+    def _chi_so_cot(self, dong: int) -> int:
+        m = getattr(self, "_dong_cot", [])
+        return m[dong] if 0 <= dong < len(m) else -1
 
     def _ve(self, dong: int, tuyen: Tuyen | None = None):
         if tuyen is None:
@@ -387,7 +407,12 @@ class CuaSoChinh(QMainWindow):
     def them_cot(self):
         r = self.bang.currentRow()
         vi_tri = r + 1 if r >= 0 else self.bang.rowCount()
-        self._them_dong(Cot(str(self.bang.rowCount() + 1), khoang_cot=100.0), vi_tri)
+        da_co = {self.bang.item(i, 0).text().strip() for i in range(self.bang.rowCount())
+                 if self.bang.item(i, 0)}
+        so = self.bang.rowCount() + 1
+        while str(so) in da_co:
+            so += 1
+        self._them_dong(Cot(str(so), khoang_cot=100.0), vi_tri)
         self.bang.selectRow(vi_tri)
         self.cap_nhat()
 
@@ -404,18 +429,36 @@ class CuaSoChinh(QMainWindow):
 
     def mo_file(self, f: str):
         try:
-            self._nap(doc_excel(f))
-        except (LoiNhapLieu, OSError, KeyError) as e:
-            QMessageBox.critical(self, "Lỗi mở file", str(e))
+            du_an = doc_excel(f)
+        except Exception as e:  # noqa: BLE001 – báo mọi lỗi cho người dùng thay vì văng chương trình
+            QMessageBox.critical(self, "Lỗi mở file", str(e) or type(e).__name__)
             return
+        self._nap(du_an)
         self.file_hien_tai = Path(f)
         self.setWindowTitle(f"LĐ-CAD – {Path(f).name}")
 
     def luu(self):
         if not self.file_hien_tai:
             return self.luu_thanh()
-        ghi_excel(self.du_an()[0], self.file_hien_tai)
-        self.statusBar().showMessage(f"Đã lưu {self.file_hien_tai}", 4000)
+        du_an, loi = self.du_an()
+        if loi:
+            QMessageBox.warning(self, "Chưa lưu", "Còn ô nhập sai định dạng, sửa trước khi lưu "
+                                "để không mất số liệu:\n" + "\n".join(loi[:10]))
+            return
+        if self._thu(lambda: ghi_excel(du_an, self.file_hien_tai), "Lỗi lưu file"):
+            self.statusBar().showMessage(f"Đã lưu {self.file_hien_tai}", 4000)
+
+    def _thu(self, viec, tieu_de: str) -> bool:
+        """Chạy việc ghi file; lỗi (vd file đang mở trong Excel) -> báo, không văng."""
+        try:
+            viec()
+            return True
+        except PermissionError:
+            QMessageBox.critical(self, tieu_de, "Không ghi được file – có thể file đang mở trong "
+                                 "Excel/AutoCAD. Đóng file rồi thử lại.")
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.critical(self, tieu_de, str(e) or type(e).__name__)
+        return False
 
     def luu_thanh(self):
         f, _ = QFileDialog.getSaveFileName(self, "Lưu số liệu", "", "Excel (*.xlsx)")
@@ -440,16 +483,22 @@ class CuaSoChinh(QMainWindow):
             return
         f, _ = QFileDialog.getSaveFileName(self, "Xuất bản vẽ", self._ten_goi_y("_mat_bang.dxf"), "DXF (*.dxf)")
         if f:
-            xuat_dxf(self.du_an()[0], f)
-            self.statusBar().showMessage(f"Đã xuất {f}", 6000)
+            du_an = self.du_an()[0]
+            kq = {}
+            if self._thu(lambda: kq.setdefault("tl", xuat_dxf(du_an, f)[1]), "Lỗi xuất DXF"):
+                tl = kq["tl"]
+                them = (f" – tuyến không vừa A3 ở 1/{du_an.thong_tin.ty_le}, đã dùng 1/{tl}"
+                        if tl != du_an.thong_tin.ty_le else "")
+                self.statusBar().showMessage(f"Đã xuất {f}{them}", 10000)
 
     def xuat_vat_tu(self):
         if not self._cho_phep_xuat():
             return
         f, _ = QFileDialog.getSaveFileName(self, "Xuất bảng vật tư", self._ten_goi_y("_vat_tu.xlsx"), "Excel (*.xlsx)")
         if f:
-            ghi_bang_vat_tu(self.du_an()[0], self.cfg, f)
-            self.statusBar().showMessage(f"Đã xuất {f}", 6000)
+            du_an = self.du_an()[0]
+            if self._thu(lambda: ghi_bang_vat_tu(du_an, self.cfg, f), "Lỗi xuất vật tư"):
+                self.statusBar().showMessage(f"Đã xuất {f}", 6000)
 
 
 def chay(argv=None) -> int:

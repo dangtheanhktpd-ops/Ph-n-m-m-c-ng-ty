@@ -8,7 +8,7 @@ from pathlib import Path
 from .core.bom import ghi_bang_vat_tu
 from .core.checks import kiem_tra
 from .core.config import doc_cau_hinh
-from .core.excel_io import doc_excel
+from .core.excel_io import LoiNhapLieu, doc_excel
 from .drawing.plan import xuat_dxf, xuat_png
 
 
@@ -19,7 +19,13 @@ def main(argv=None) -> int:
     ap.add_argument("--png", action="store_true", help="xuất thêm ảnh xem trước PNG")
     a = ap.parse_args(argv)
 
-    du_an = doc_excel(a.excel)
+    try:
+        du_an = doc_excel(a.excel)
+    except LoiNhapLieu as e:
+        print(f"[Lỗi] {e}")
+        return 1
+    for s in du_an.canh_bao_nhap:
+        print(f"[Khi đọc file] {s}")
     cfg = doc_cau_hinh()
     co_loi = False
     for t in du_an.tuyen:
@@ -31,7 +37,9 @@ def main(argv=None) -> int:
         return 1
     out = Path(a.out)
     ten = Path(a.excel).stem
-    dxf = xuat_dxf(du_an, out / f"{ten}_mat_bang.dxf")
+    dxf, ty_le = xuat_dxf(du_an, out / f"{ten}_mat_bang.dxf")
+    if ty_le != du_an.thong_tin.ty_le:
+        print(f"Lưu ý: tuyến không vừa khổ A3 ở 1/{du_an.thong_tin.ty_le}, đã dùng tỷ lệ 1/{ty_le}")
     vt = ghi_bang_vat_tu(du_an, cfg, out / f"{ten}_vat_tu.xlsx")
     print(f"Đã xuất: {dxf}\nĐã xuất: {vt}")
     if a.png:

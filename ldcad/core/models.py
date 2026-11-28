@@ -15,8 +15,8 @@ class Cot:
     chuc_nang: str = "Đỡ"         # một trong CHUC_NANG
     khoang_cot: float | None = None   # m, tính từ cột trước; cột đầu để trống
     goc_lai: float = 0.0          # độ; + lái phải, - lái trái
-    x: float | None = None        # tọa độ (m), nếu có thì ưu tiên dùng
-    y: float | None = None
+    x: float | None = None        # tọa độ VN-2000 (m): X = hướng Bắc, Y = hướng Đông
+    y: float | None = None        # nếu MỌI cột có X,Y thì vẽ theo tọa độ
     xa: str = ""
     mong: str = ""
     tiep_dia: str = ""
@@ -30,23 +30,46 @@ class Tuyen:
     cot: list[Cot] = field(default_factory=list)
 
     # ---- hình học ----
+    def dung_xy(self) -> bool:
+        return bool(self.cot) and all(c.x is not None and c.y is not None for c in self.cot)
+
+    def xy_mot_phan(self) -> bool:
+        """Có cột nhập X,Y nhưng không đủ -> đang bỏ qua tọa độ."""
+        return not self.dung_xy() and any(c.x is not None or c.y is not None for c in self.cot)
+
     def toa_do(self) -> list[tuple[float, float]]:
-        """Tọa độ từng cột. Nếu mọi cột có X,Y thì dùng X,Y; ngược lại
-        tính từ khoảng cột và góc lái, bắt đầu tại (0,0)."""
-        if self.cot and all(c.x is not None and c.y is not None for c in self.cot):
-            return [(float(c.x), float(c.y)) for c in self.cot]
+        """Tọa độ bản vẽ (ngang, đứng) của từng cột.
+        - Mọi cột có X,Y (VN-2000): ngang = Y (Đông), đứng = X (Bắc).
+        - Ngược lại: tính từ khoảng cột + góc lái, bắt đầu tại (0,0)."""
+        if self.dung_xy():
+            return [(float(c.y), float(c.x)) for c in self.cot]
         pts: list[tuple[float, float]] = []
         huong = math.radians(self.huong_dau)
         x = y = 0.0
+        n = len(self.cot)
         for i, c in enumerate(self.cot):
             if i > 0:
                 kc = c.khoang_cot or 0.0
                 x += kc * math.cos(huong)
                 y += kc * math.sin(huong)
             pts.append((x, y))
-            # lái phải (+) = quay theo chiều kim đồng hồ
-            huong -= math.radians(c.goc_lai or 0.0)
+            # lái phải (+) = quay theo chiều kim đồng hồ; cột đầu/cuối không có góc lái
+            if 0 < i < n - 1:
+                huong -= math.radians(c.goc_lai or 0.0)
         return pts
+
+    def goc_lai_thuc(self) -> list[float]:
+        """Góc lái tại từng cột (độ, + phải / - trái) tính từ hình học; đầu/cuối = 0."""
+        p = self.toa_do()
+        kq = [0.0] * len(p)
+        for i in range(1, len(p) - 1):
+            a1 = math.atan2(p[i][1] - p[i - 1][1], p[i][0] - p[i - 1][0])
+            a2 = math.atan2(p[i + 1][1] - p[i][1], p[i + 1][0] - p[i][0])
+            if p[i] == p[i - 1] or p[i] == p[i + 1]:
+                continue
+            d = math.degrees(a1 - a2)               # quay cùng chiều kim đồng hồ = dương
+            kq[i] = round((d + 180) % 360 - 180, 2)
+        return kq
 
     def khoang_cot_thuc(self) -> list[float]:
         """Chiều dài các khoảng cột theo tọa độ (n-1 phần tử)."""
@@ -59,16 +82,21 @@ class Tuyen:
 
 @dataclass
 class ThongTin:
-    ten_cong_trinh: str = "[cần điền]"
-    dia_diem: str = "[cần điền]"
+    # Ô để trống thì khung tên để trống.
+    ten_cong_trinh: str = ""
+    dia_diem: str = ""
     cap_dien_ap: str = "22 kV"
-    day_dan: str = "[cần điền]"
+    day_dan: str = ""
     so_pha: int = 3
-    ty_le: int = 2000             # tỷ lệ bản vẽ 1:ty_le
-    don_vi_thiet_ke: str = "[cần điền]"
+    ty_le: int = 2000             # tỷ lệ mong muốn 1:ty_le (tự tăng nếu tuyến không vừa khổ A3)
+    don_vi_thiet_ke: str = ""
+    don_vi_cap_tren: str = ""
+    thoi_gian: str = ""           # vd "2/2025"
+    so_ban_ve: str = ""           # BVS
 
 
 @dataclass
 class DuAn:
     thong_tin: ThongTin = field(default_factory=ThongTin)
     tuyen: list[Tuyen] = field(default_factory=list)
+    canh_bao_nhap: list[str] = field(default_factory=list, compare=False)   # cảnh báo khi đọc file

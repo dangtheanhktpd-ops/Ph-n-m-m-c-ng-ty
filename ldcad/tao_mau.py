@@ -22,8 +22,9 @@ def du_an_mau() -> DuAn:
         Cot("9", "LT-12B", "Đỡ", 95, 0, xa="XĐ-22", mong="MT-3"),
         Cot("10", "LT-12C", "Néo cuối", 85, 0, xa="XNC-22", mong="MT-4", tiep_dia="TĐ-1"),
     ]
-    tt = ThongTin(ten_cong_trinh="Công trình mẫu – chạy thử", dia_diem="[cần điền]",
-                  cap_dien_ap="22 kV", day_dan="AC-70 [giả định]", so_pha=3, ty_le=2000)
+    # Thông tin khung tên để trống theo yêu cầu; chỉ ghi tên công trình chạy thử.
+    tt = ThongTin(ten_cong_trinh="Công trình mẫu – chạy thử", cap_dien_ap="22 kV",
+                  day_dan="AC-70 [giả định]", so_pha=3, ty_le=2000)
     return DuAn(thong_tin=tt, tuyen=[Tuyen("Tuyến mẫu", 10.0, ds)])
 
 

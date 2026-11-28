@@ -6,9 +6,13 @@ Cấu trúc file:
 """
 from __future__ import annotations
 
+import math
+import unicodedata
 from pathlib import Path
+from zipfile import BadZipFile
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.styles import Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 
@@ -21,14 +25,29 @@ COT_EXCEL = [
     ("Chức năng", "chuc_nang", 13),
     ("Khoảng cột (m)", "khoang_cot", 15),
     ("Góc lái (độ, + phải / - trái)", "goc_lai", 16),
-    ("X (m)", "x", 12),
-    ("Y (m)", "y", 12),
+    ("X - Bắc (m)", "x", 13),
+    ("Y - Đông (m)", "y", 13),
     ("Xà", "xa", 14),
     ("Móng", "mong", 12),
     ("Tiếp địa", "tiep_dia", 12),
     ("Ghi chú", "ghi_chu", 30),
 ]
 SO_HOC = {"khoang_cot", "goc_lai", "x", "y"}
+# tên gọi chấp nhận cho tiêu đề cột (so sánh không phân biệt hoa thường, bỏ phần trong ngoặc)
+BI_DANH = {
+    "ten": ("tên cột", "tên", "số hiệu cột"),
+    "loai_cot": ("loại cột",),
+    "chuc_nang": ("chức năng",),
+    "khoang_cot": ("khoảng cột", "kc"),
+    "goc_lai": ("góc lái",),
+    "x": ("x",),
+    "y": ("y",),
+    "xa": ("xà",),
+    "mong": ("móng",),
+    "tiep_dia": ("tiếp địa",),
+    "ghi_chu": ("ghi chú",),
+}
+QUAN_TRONG = ("loai_cot", "chuc_nang", "khoang_cot", "goc_lai")
 
 THONG_TIN_EXCEL = [
     ("Tên công trình", "ten_cong_trinh"),
@@ -37,7 +56,10 @@ THONG_TIN_EXCEL = [
     ("Dây dẫn", "day_dan"),
     ("Số pha", "so_pha"),
     ("Tỷ lệ bản vẽ 1:", "ty_le"),
+    ("Đơn vị cấp trên", "don_vi_cap_tren"),
     ("Đơn vị thiết kế", "don_vi_thiet_ke"),
+    ("Thời gian", "thoi_gian"),
+    ("Bản vẽ số", "so_ban_ve"),
 ]
 TUYEN_EXCEL = [("Tên tuyến", "ten"), ("Hướng đoạn đầu (độ)", "huong_dau")]
 
@@ -46,48 +68,83 @@ class LoiNhapLieu(ValueError):
     pass
 
 
-def _so(v, ten_cot: str, dong: int):
+def chuan_hoa(s) -> str:
+    """NFC + bỏ khoảng trắng thừa (bộ gõ có thể sinh Unicode tổ hợp NFD)."""
+    return " ".join(unicodedata.normalize("NFC", str(s)).split())
+
+
+def doc_so(v, mo_ta: str):
+    """Đọc số; chấp nhận dấu phẩy thập phân. Ô trống -> None. Sai -> LoiNhapLieu."""
     if v is None or (isinstance(v, str) and not v.strip()):
         return None
     try:
-        return float(str(v).replace(",", "."))
+        f = float(str(v).strip().replace(",", "."))
     except ValueError as e:
-        raise LoiNhapLieu(f"Dòng {dong}, cột '{ten_cot}': '{v}' không phải số") from e
+        raise LoiNhapLieu(f"{mo_ta}: '{v}' không phải số") from e
+    if not math.isfinite(f):
+        raise LoiNhapLieu(f"{mo_ta}: '{v}' không phải số hợp lệ")
+    return f
+
+
+def _khoa_tieu_de(s: str) -> str:
+    s = chuan_hoa(s).lower().split("(")[0]
+    return s.split(" - ")[0].strip()
+
+
+def _tim_cot(tieu_de: list[str]) -> dict[str, int]:
+    vi_tri: dict[str, int] = {}
+    for j, td in enumerate(tieu_de):
+        k = _khoa_tieu_de(td)
+        if not k:
+            continue
+        for attr, ten_goi in BI_DANH.items():
+            if attr not in vi_tri and any(k == g or k.startswith(g + " ") for g in ten_goi):
+                vi_tri[attr] = j
+                break
+    return vi_tri
 
 
 def doc_excel(path: str | Path) -> DuAn:
-    wb = load_workbook(path, data_only=True)
+    try:
+        wb = load_workbook(path, data_only=True)
+    except (InvalidFileException, BadZipFile, KeyError) as e:
+        raise LoiNhapLieu(f"Không đọc được file Excel (.xlsx): {Path(path).name}") from e
     if "Cot" not in wb.sheetnames:
         raise LoiNhapLieu("Thiếu sheet 'Cot'")
     tt = ThongTin()
     tuyen = Tuyen()
+    canh_bao: list[str] = []
     if "ThongTin" in wb.sheetnames:
-        ban_do = {nhan: ("tt", attr) for nhan, attr in THONG_TIN_EXCEL}
-        ban_do.update({nhan: ("tuyen", attr) for nhan, attr in TUYEN_EXCEL})
-        for row in wb["ThongTin"].iter_rows(min_row=1, values_only=True):
-            if not row or row[0] not in ban_do or row[1] is None:
+        ban_do = {chuan_hoa(nhan): ("tt", attr) for nhan, attr in THONG_TIN_EXCEL}
+        ban_do.update({chuan_hoa(nhan): ("tuyen", attr) for nhan, attr in TUYEN_EXCEL})
+        for dong, row in enumerate(wb["ThongTin"].iter_rows(min_row=1, values_only=True), start=1):
+            if not row or row[0] is None or chuan_hoa(row[0]) not in ban_do or len(row) < 2:
                 continue
-            noi, attr = ban_do[row[0]]
+            noi, attr = ban_do[chuan_hoa(row[0])]
             obj = tt if noi == "tt" else tuyen
             cu = getattr(obj, attr)
             v = row[1]
             if isinstance(cu, (int, float)) and not isinstance(cu, bool):
-                v = type(cu)(float(v))
+                v = doc_so(v, f"Sheet ThongTin, dòng {dong} ('{row[0]}')")
+                if v is None:
+                    continue
+                v = type(cu)(v)
             else:
-                v = str(v)
+                v = "" if v is None else chuan_hoa(v)
             setattr(obj, attr, v)
 
     ws = wb["Cot"]
-    tieu_de = [str(c.value).strip() if c.value else "" for c in ws[1]]
-    vi_tri = {}
-    for nhan, attr, _ in COT_EXCEL:
-        if nhan in tieu_de:
-            vi_tri[attr] = tieu_de.index(nhan)
+    tieu_de = [chuan_hoa(c.value) if c.value is not None else "" for c in ws[1]]
+    vi_tri = _tim_cot(tieu_de)
     if "ten" not in vi_tri:
         raise LoiNhapLieu("Sheet 'Cot' thiếu cột 'Tên cột'")
+    nhan_cot = {attr: nhan for nhan, attr, _ in COT_EXCEL}
+    for attr in QUAN_TRONG:
+        if attr not in vi_tri:
+            canh_bao.append(f"Sheet 'Cot' không có cột '{nhan_cot[attr]}' – coi như để trống")
 
     for dong, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-        if row is None or all(v is None for v in row):
+        if row is None or all(v is None or (isinstance(v, str) and not v.strip()) for v in row):
             continue
         du_lieu = {}
         for nhan, attr, _ in COT_EXCEL:
@@ -95,24 +152,42 @@ def doc_excel(path: str | Path) -> DuAn:
                 continue
             v = row[vi_tri[attr]] if vi_tri[attr] < len(row) else None
             if attr in SO_HOC:
-                v = _so(v, nhan, dong)
+                v = doc_so(v, f"Dòng {dong}, cột '{nhan}'")
             else:
-                v = "" if v is None else str(v).strip()
+                v = "" if v is None else chuan_hoa(v)
             du_lieu[attr] = v
         if not du_lieu.get("ten"):
+            canh_bao.append(f"Dòng {dong} có số liệu nhưng thiếu tên cột – đã bỏ qua")
             continue
         if du_lieu.get("goc_lai") is None:
             du_lieu["goc_lai"] = 0.0
         if not du_lieu.get("chuc_nang"):
             du_lieu["chuc_nang"] = "Đỡ"
         tuyen.cot.append(Cot(**du_lieu))
-    return DuAn(thong_tin=tt, tuyen=[tuyen])
+    return DuAn(thong_tin=tt, tuyen=[tuyen], canh_bao_nhap=canh_bao)
+
+
+def _gan_chuoi(ws) -> None:
+    """Chuỗi bắt đầu bằng '=' giữ nguyên là chữ, không thành công thức."""
+    for row in ws.iter_rows():
+        for c in row:
+            if isinstance(c.value, str) and c.value.startswith("="):
+                c.data_type = "s"
 
 
 def ghi_excel(du_an: DuAn, path: str | Path) -> Path:
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "ThongTin"
+    """Ghi số liệu. Nếu file đã có thì chỉ thay 2 sheet ThongTin/Cot, giữ các sheet khác."""
+    path = Path(path)
+    if path.exists():
+        wb = load_workbook(path)
+        for ten in ("ThongTin", "Cot"):
+            if ten in wb.sheetnames:
+                del wb[ten]
+        ws = wb.create_sheet("ThongTin", 0)
+    else:
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "ThongTin"
     dam = Font(bold=True)
     tuyen = du_an.tuyen[0] if du_an.tuyen else Tuyen()
     for nhan, attr in THONG_TIN_EXCEL:
@@ -123,8 +198,9 @@ def ghi_excel(du_an: DuAn, path: str | Path) -> Path:
         c.font = dam
     ws.column_dimensions["A"].width = 24
     ws.column_dimensions["B"].width = 40
+    _gan_chuoi(ws)
 
-    wc = wb.create_sheet("Cot")
+    wc = wb.create_sheet("Cot", 1)
     wc.append([nhan for nhan, _, _ in COT_EXCEL])
     nen = PatternFill("solid", fgColor="DDEBF7")
     for i, (_, _, w) in enumerate(COT_EXCEL):
@@ -135,12 +211,13 @@ def ghi_excel(du_an: DuAn, path: str | Path) -> Path:
     wc.freeze_panes = "A2"
     for c in tuyen.cot:
         wc.append([getattr(c, attr) for _, attr, _ in COT_EXCEL])
+    _gan_chuoi(wc)
 
     # danh sách thả xuống cho cột "Chức năng"
     dv = DataValidation(type="list", formula1='"' + ",".join(CHUC_NANG) + '"', allow_blank=True)
     wc.add_data_validation(dv)
     dv.add("C2:C1000")
 
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
-    return Path(path)
+    return path

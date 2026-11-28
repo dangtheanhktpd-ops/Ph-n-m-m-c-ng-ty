@@ -114,7 +114,8 @@ def test_vat_tu(tmp_path):
 # ---------- DXF ----------
 def test_dxf(tmp_path):
     da = du_an_mau()
-    f = xuat_dxf(da, tmp_path / "a.dxf")
+    f, ty_le = xuat_dxf(da, tmp_path / "a.dxf")
+    assert ty_le == 2500                      # 1/2000 không vừa A3 -> tự tăng
     doc = ezdxf.readfile(f)
     msp = doc.modelspace()
     refs = [e for e in msp.query("INSERT") if e.dxf.layer == "DZ_COT"]
@@ -125,3 +126,97 @@ def test_dxf(tmp_path):
     assert {"C1", "C10", "135", "α=30°P"} <= texts
     for e in refs:
         assert not math.isnan(e.dxf.insert.x)
+    assert len(doc.audit().errors) == 0
+
+
+def test_khung_ten_a3(tmp_path):
+    da = du_an_mau()
+    f, ty_le = xuat_dxf(da, tmp_path / "a.dxf")
+    doc = ezdxf.readfile(f)
+    assert "A3_MAT_BANG" in doc.layout_names()
+    psp = doc.paperspace("A3_MAT_BANG")
+    kt = [e for e in psp.query("INSERT") if e.dxf.name == "KHUNG_TEN_A3"]
+    assert len(kt) == 1
+    gt = {a.dxf.tag: a.dxf.text for a in kt[0].attribs}
+    assert gt["TY_LE"] == "1/2500"
+    assert gt["CHUC_DANH_1"] == "Phó giám đốc" and gt["CHUC_DANH_5"] == "Khảo sát"
+    # thông tin chưa có -> để trống
+    for tag in ("DON_VI", "DON_VI_CAP_TREN", "HO_TEN_1", "THOI_GIAN", "BVS"):
+        assert gt[tag] == ""
+    assert "MẶT BẰNG TUYẾN" in gt["TEN_BAN_VE_2"]
+    vp = [e for e in psp.query("VIEWPORT") if e.dxf.id != 1]
+    assert len(vp) == 1
+    assert vp[0].dxf.view_height / vp[0].dxf.height == pytest.approx(ty_le / 1000)
+
+
+def test_tuyen_vua_ty_le_nguoi_dung_giu_nguyen(tmp_path):
+    t = tuyen_thang(100, 100)
+    from ldcad.core.models import DuAn, ThongTin
+    _, ty_le = xuat_dxf(DuAn(ThongTin(ty_le=1000), [t]), tmp_path / "b.dxf")
+    assert ty_le == 1000
+
+
+# ---------- các lỗi agent soát code đã báo ----------
+def test_goc_lai_cot_dau_khong_lam_lech_huong():
+    t = tuyen_thang(100, 100)
+    t.cot[0].goc_lai = 30
+    assert t.toa_do()[1] == (pytest.approx(100), pytest.approx(0))
+
+
+def test_goc_lai_tinh_tu_toa_do():
+    # VN-2000: X = Bắc, Y = Đông. Đi về Đông rồi rẽ xuống Nam = lái phải 90°
+    t = Tuyen(cot=[Cot("1", "LT", "Néo cuối", x=0, y=0), Cot("2", "LT", "Đỡ", x=0, y=100),
+                   Cot("3", "LT", "Néo cuối", x=-100, y=100)])
+    assert t.goc_lai_thuc()[1] == pytest.approx(90)
+    assert any("đang là cột đỡ" in c.noi_dung for c in kiem_tra(t, CFG))
+
+
+def test_xy_mot_phan_va_trung_vi_tri():
+    t = tuyen_thang(100, 100)
+    t.cot[1].x = 5
+    assert any("Chỉ một số cột có X,Y" in c.noi_dung for c in kiem_tra(t, CFG))
+    assert any(c.muc == "Lỗi" and "trùng vị trí" in c.noi_dung
+               for c in kiem_tra(Tuyen(cot=[Cot("1", "LT", "Néo cuối", x=0, y=0),
+                                            Cot("2", "LT", "Néo cuối", x=0, y=0)]), CFG))
+
+
+def test_excel_giu_sheet_khac_va_chuoi_dau_bang(tmp_path):
+    da = du_an_mau()
+    da.tuyen[0].cot[0].ghi_chu = "=cột cũ"
+    f = tmp_path / "a.xlsx"
+    ghi_excel(da, f)
+    wb = load_workbook(f)
+    wb.create_sheet("RiengCuaToi")["A1"] = "giữ lại"
+    wb.save(f)
+    ghi_excel(da, f)
+    wb = load_workbook(f)
+    assert wb["RiengCuaToi"]["A1"].value == "giữ lại"
+    assert doc_excel(f).tuyen[0].cot[0].ghi_chu == "=cột cũ"
+
+
+def test_excel_tieu_de_linh_hoat_nfd_va_nan(tmp_path):
+    import unicodedata
+    f = ghi_excel(du_an_mau(), tmp_path / "a.xlsx")
+    wb = load_workbook(f)
+    ws = wb["Cot"]
+    ws["E1"] = "Góc lái (độ)"                                 # tiêu đề khác mẫu
+    ws["C3"] = unicodedata.normalize("NFD", "Đỡ")             # bộ gõ tổ hợp
+    assert wb["ThongTin"]["A12"].value == "Hướng đoạn đầu (độ)"
+    wb["ThongTin"]["B12"] = "10,5"                            # hướng đầu, dấu phẩy
+    wb.save(f)
+    da = doc_excel(f)
+    assert da.tuyen[0].cot[4].goc_lai == 30
+    assert da.tuyen[0].huong_dau == 10.5
+    assert da.tuyen[0].cot[1].chuc_nang == "Đỡ"
+    assert not [c for c in kiem_tra(da.tuyen[0], CFG) if c.muc == "Lỗi"]
+    ws["D3"] = "nan"
+    wb.save(f)
+    with pytest.raises(LoiNhapLieu):
+        doc_excel(f)
+
+
+def test_excel_file_hong(tmp_path):
+    f = tmp_path / "x.xlsx"
+    f.write_text("không phải excel")
+    with pytest.raises(LoiNhapLieu):
+        doc_excel(f)

@@ -34,7 +34,10 @@ def kiem_tra(tuyen: Tuyen, cfg: dict[str, float]) -> list[CanhBao]:
             kq.append(CanhBao("Lỗi", c.ten, "Trùng tên cột"))
         da_gap.add(c.ten)
 
-    dung_xy = all(c.x is not None and c.y is not None for c in ds)
+    dung_xy = tuyen.dung_xy()
+    if tuyen.xy_mot_phan():
+        kq.append(CanhBao("Cảnh báo", "", "Chỉ một số cột có X,Y – đang bỏ qua tọa độ, vẽ theo khoảng cột + góc lái"))
+    goc = tuyen.goc_lai_thuc()
     for i, c in enumerate(ds):
         if not c.loai_cot:
             kq.append(CanhBao("Lỗi", c.ten, "Chưa nhập loại cột"))
@@ -42,10 +45,10 @@ def kiem_tra(tuyen: Tuyen, cfg: dict[str, float]) -> list[CanhBao]:
             kq.append(CanhBao("Lỗi", c.ten, f"Chức năng '{c.chuc_nang}' không hợp lệ ({', '.join(CHUC_NANG)})"))
         if i > 0 and not dung_xy and (c.khoang_cot is None or c.khoang_cot <= 0):
             kq.append(CanhBao("Lỗi", c.ten, "Thiếu khoảng cột"))
-        if c.chuc_nang == "Đỡ" and abs(c.goc_lai) > cfg["goc_toi_da_cot_do"]:
+        if c.chuc_nang == "Đỡ" and abs(goc[i]) > cfg["goc_toi_da_cot_do"]:
             kq.append(CanhBao("Cảnh báo", c.ten,
-                              f"Góc lái {c.goc_lai:g}° > {cfg['goc_toi_da_cot_do']:g}° nhưng đang là cột đỡ"))
-        if c.chuc_nang == "Néo góc" and c.goc_lai == 0:
+                              f"Góc lái {goc[i]:g}° > {cfg['goc_toi_da_cot_do']:g}° nhưng đang là cột đỡ"))
+        if c.chuc_nang == "Néo góc" and abs(goc[i]) < 0.5:
             kq.append(CanhBao("Cảnh báo", c.ten, "Cột néo góc nhưng góc lái = 0"))
 
     for dau_cuoi in (ds[0], ds[-1]):
@@ -56,9 +59,11 @@ def kiem_tra(tuyen: Tuyen, cfg: dict[str, float]) -> list[CanhBao]:
     kc = tuyen.khoang_cot_thuc()
     for i, d in enumerate(kc):
         ten = f"{ds[i].ten}–{ds[i + 1].ten}"
-        if d > cfg["kc_toi_da"]:
+        if d < 1e-6:
+            kq.append(CanhBao("Lỗi", ds[i + 1].ten, f"Cột {ds[i].ten} và {ds[i + 1].ten} trùng vị trí"))
+        elif d > cfg["kc_toi_da"]:
             kq.append(CanhBao("Cảnh báo", ds[i + 1].ten, f"Khoảng cột {ten} = {d:.1f} m > {cfg['kc_toi_da']:g} m"))
-        elif 0 < d < cfg["kc_canh_bao_ngan"]:
+        elif d < cfg["kc_canh_bao_ngan"]:
             kq.append(CanhBao("Cảnh báo", ds[i + 1].ten, f"Khoảng cột {ten} = {d:.1f} m ngắn bất thường"))
 
     # khoảng néo
