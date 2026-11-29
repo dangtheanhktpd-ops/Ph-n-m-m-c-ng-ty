@@ -7,6 +7,7 @@ Cấu trúc file:
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
 from pathlib import Path
 from zipfile import BadZipFile
@@ -129,6 +130,21 @@ def _khoa_tieu_de(s: str) -> str:
     return s.split(" - ")[0].strip()
 
 
+# Tiêu đề có ghi chú "hiện trạng / thu hồi / cũ" trong ngoặc thì là ô của phần HIỆN TRẠNG:
+# "Loại dây (hiện trạng)" -> dây thu hồi, không phải dây xây mới.
+_HIEN_TRANG = {"day": "day_cu", "loai_cot": "loai_cot_cu", "ten": "ten_cu",
+               "day_cu": "day_cu", "loai_cot_cu": "loai_cot_cu", "ten_cu": "ten_cu"}
+
+
+def _thuoc_tinh_cua_tieu_de(td: str) -> str | None:
+    k = _khoa_tieu_de(td)
+    attr = next((a for a, ten_goi in BI_DANH.items() if k in ten_goi), None)
+    trong_ngoac = " ".join(re.findall(r"\(([^)]*)\)", chuan_hoa(td).lower()))
+    if attr and re.search(r"hiện trạng|thu hồi|\bcũ\b", trong_ngoac):
+        return _HIEN_TRANG.get(attr)                 # không có ô hiện trạng tương ứng -> không nhận
+    return attr
+
+
 def _tim_cot(tieu_de: list[str]) -> tuple[dict[str, int], list[str]]:
     """(vị trí cột theo thuộc tính, các tiêu đề không nhận ra).
     So khớp CHÍNH XÁC theo tên gọi (sau khi bỏ phần trong ngoặc), không phụ thuộc thứ tự cột –
@@ -136,10 +152,9 @@ def _tim_cot(tieu_de: list[str]) -> tuple[dict[str, int], list[str]]:
     vi_tri: dict[str, int] = {}
     la: list[str] = []
     for j, td in enumerate(tieu_de):
-        k = _khoa_tieu_de(td)
-        if not k:
+        if not _khoa_tieu_de(td):
             continue
-        attr = next((a for a, ten_goi in BI_DANH.items() if k in ten_goi), None)
+        attr = _thuoc_tinh_cua_tieu_de(td)
         if attr is None or attr in vi_tri:
             la.append(td)
         else:

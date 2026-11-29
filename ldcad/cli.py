@@ -5,7 +5,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .core.bom import ghi_bang_vat_lieu
+from .core.bom import canh_bao_vat_lieu, ghi_bang_vat_lieu
 from .core.checks import kiem_tra, kiem_tra_thong_tin
 from .core.config import doc_cau_hinh, doc_cong_ty
 from .core.excel_io import LoiNhapLieu, doc_excel
@@ -42,6 +42,8 @@ def main(argv=None) -> int:
     if co_loi:
         print("Có lỗi nhập liệu, dừng xuất.")
         return 1
+    for s in canh_bao_vat_lieu(du_an):
+        print(f"[Vật liệu] {s}")
     out = Path(a.out)
     ten = Path(a.excel).stem
     dxf, ty_le = xuat_dxf(du_an, out / f"{ten}_mat_bang.dxf")

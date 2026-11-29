@@ -48,7 +48,7 @@ Nút **Xuất bảng vật liệu** (hoặc chạy dòng lệnh) ghi file `*_vat
    - Trung áp: cùng cách trình bày; nhóm vật tư là xà, cổ dề/giằng cột, cầu dao cách ly, cách điện, phụ kiện, tiếp địa (lấy theo bảng mặt cắt dọc của bộ mẫu – bộ mẫu không có bảng riêng cho trung áp).
 2. **TongHop** – tổng hợp khối lượng theo mã vật tư (sơ bộ, kỹ sư soát lại trước khi đưa vào dự toán).
 
-Quy ước nhập ô vật tư (sheet Cot, nhóm cột "vật tư"): số đứng liền trước mã là số lượng (`2KH4x120` = 2 bộ; `2LT10` = cột đôi, tính 2 cột), nhiều mã nối bằng `+` (`3CN-35+2SĐ-35`). Cột "Hiện có" ghi *tận dụng*, móng *Hiện có*; cột "Thay mới" ghi loại cột cũ ở ô *Loại cột hiện trạng* (tính thu hồi). Dây: đoạn "Hiện có" ghi *(giữ nguyên)* và không tính khối lượng; dây đơn nhân số pha, cáp nhiều lõi (mã dạng `4x120`) tính theo mét cáp; hệ số dây 1,02 là giả định.
+Quy ước nhập ô vật tư (sheet Cot, nhóm cột "vật tư"): số đứng liền trước mã in hoa là số lượng (`2KH4x120` = 2 bộ; `2LT10` = cột đôi, tính 2 cột), nhiều mã nối bằng `+` (`3CN-35+2SĐ-35`). Số đi liền đơn vị (`35KV-…`) hoặc mã một chữ (`12B`) được giữ nguyên là mã; ô chỉ ghi số (`2`) là 2 cái chưa ghi mã. Mã cáp có dấu `+` bên trong (`3x95+1x50`) là một cáp. Những chỗ có thể bị hiểu sai được liệt kê ở dòng **[Vật liệu]** trong ô cảnh báo. Cột "Hiện có" ghi *tận dụng*, móng *Hiện có*; cột "Thay mới" ghi loại cột cũ ở ô *Loại cột hiện trạng* (tính thu hồi). Dây: đoạn "Hiện có" ghi *(giữ nguyên)* và không tính khối lượng; dây đơn và cáp 1 lõi (`1x240`) nhân số pha, cáp nhiều lõi (`4x120`, `3x95+1x50`) tính theo mét cáp; hệ số dây 1,02 là giả định. Bảng tổng hợp chỉ cộng những nhóm có cột trong bảng liệt kê của cấp điện áp đó, để hai bảng luôn khớp nhau.
 
 ## Quy cách thể hiện theo Điện lực
 

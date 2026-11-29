@@ -4,7 +4,8 @@ import ezdxf
 import pytest
 from openpyxl import load_workbook
 
-from ldcad.core.bom import ghi_bang_vat_lieu, lap_bang_vat_tu, lap_liet_ke, tach_ma
+from ldcad.core.bom import (canh_bao_vat_lieu, ghi_bang_vat_lieu, lap_bang_vat_tu, lap_liet_ke, tach_day,
+                            tach_ma)
 from ldcad.core.checks import kiem_tra
 from ldcad.core.config import MAC_DINH, doc_cau_hinh, tao_file_mac_dinh
 from ldcad.core.excel_io import LoiNhapLieu, doc_excel, ghi_excel
@@ -591,3 +592,102 @@ def test_nhan_cot_dat_phia_ngoai_goc_gat():
     n = huong_nhan(pts, 1)
     assert n[0] > 0 and n[1] < 0                      # nhãn ra phía ngoài góc (đông-nam), không kẹp trong góc
     assert huong_nhan([(0, 0), (100, 0), (200, 5)], 1)[1] > 0.9      # tuyến gần thẳng: bên trái như cũ
+
+
+# ---------- các lỗi vòng soát code thứ ba (bảng vật liệu) ----------
+def _du_an_don(cot, ap="0,4 kV", day_dan="AL/XLPE4x95", so_pha=3):
+    from ldcad.core.models import DuAn, ThongTin
+    return DuAn(ThongTin(cap_dien_ap=ap, day_dan=day_dan, so_pha=so_pha), [Tuyen("Lộ 1", 0, cot)])
+
+
+def _vt(da):
+    return {(n, t): sl for n, t, _, sl in lap_bang_vat_tu(da, CFG)}
+
+
+def test_ma_day_co_dau_cong_va_cach_viet_loi_cap():
+    # "3x95+1x50" là MỘT cáp; "4X120", "4 x 120", "4×120" đều là cáp nhiều lõi; "1x240" là cáp 1 lõi
+    assert tach_day("Cu/XLPE/PVC 3x95+1x50") == [(1, "Cu/XLPE/PVC 3x95+1x50")]
+    assert tach_day("VX4x35+VX2x35") == [(1, "VX4x35"), (1, "VX2x35")]
+    for day, mong_doi in (("Cu/XLPE/PVC 3x95+1x50", 102), ("ABC 4X120", 102), ("ABC 4 x 120", 102),
+                          ("ABC 4×120", 102), ("Cu/XLPE/PVC 1x240", 306), ("AC-70", 306)):
+        da = _du_an_don([Cot("1", "LT10", "Néo cuối"), Cot("2", "LT10", "Néo cuối", 100, 0)], day_dan=day)
+        vt = _vt(da)
+        assert vt == {("Cột trồng mới", "LT10"): 2, ("Dây dẫn xây dựng mới", day): pytest.approx(mong_doi)}, day
+
+
+def test_so_dung_dau_khong_phai_luc_nao_cung_la_so_luong():
+    assert tach_ma("12B") == [(1, "12B")] and tach_ma("35KV-XNĐ") == [(1, "35KV-XNĐ")]
+    assert tach_ma("2ÔN-70") == [(2, "ÔN-70")] and tach_ma("2LT10") == [(2, "LT10")]
+    da = _du_an_don([Cot("1", "LT10", "Néo cuối", bien_bao="2"), Cot("2", "LT10", "Néo cuối", 40, 0, bien_bao="2")],
+                    ap="22 kV")
+    assert _vt(da)[("Biển báo", "(chưa ghi mã)")] == 4          # ô chỉ ghi số = số lượng
+
+
+def test_cong_don_khop_voi_khoang_cot_da_ghi():
+    for kc in ([42.5, 42.5], [38.6, 38.6, 38.6], [33.33, 33.33, 33.34]):
+        ds = [Cot("0", "LT10", "Néo cuối")] + [Cot(str(i), "LT10", "Đỡ", d, 0) for i, d in enumerate(kc, 1)]
+        r = lap_liet_ke(Tuyen("T", 0, ds), "AC-70")
+        ghi = [x["khoang_cot"] for x in r[1:]]
+        assert r[-1]["cong_don"] == pytest.approx(sum(ghi))     # cộng các số trong bảng ra đúng cộng dồn
+        assert abs(r[-1]["cong_don"] - sum(kc)) <= 0.05 * len(kc) + 1e-9
+    assert lap_liet_ke(Tuyen("T", 0, [Cot("0", "LT10"), Cot("1", "LT10", khoang_cot=40)]), "")[1]["khoang_cot"] == 40
+
+
+def test_tong_hop_chi_gom_cot_co_trong_bang_liet_ke():
+    cot = [Cot("1", "LT10", "Néo cuối", xa="XĐ", cau_dao="CD", kep="2KH4x95"),
+           Cot("2", "LT10", "Néo cuối", 40, 0)]
+    ha, trung = _du_an_don(cot), _du_an_don(cot, ap="22 kV", day_dan="AC-70")
+    assert ("Kẹp / hãm cáp", "KH4x95") in _vt(ha) and not any(n in ("Xà", "Cầu dao cách ly") for n, _ in _vt(ha))
+    assert ("Xà", "XĐ") in _vt(trung) and not any(n == "Kẹp / hãm cáp" for n, _ in _vt(trung))
+    cb = " | ".join(canh_bao_vat_lieu(ha))
+    assert "'Xà'" in cb and "'Cầu dao cách ly'" in cb           # có số liệu nhưng không vào bảng -> báo
+
+
+def test_day_giu_nguyen_va_day_chua_ghi():
+    cot = [Cot("1", "LT10", "Néo cuối"),
+           Cot("2", "LT10", "Đỡ", 40, 0, trang_thai_day="Hiện có", day_cu="AC-50"),
+           Cot("3", "LT10", "Néo cuối", 60, 0)]
+    da = _du_an_don(cot, ap="22 kV", day_dan="")
+    r = lap_liet_ke(da.tuyen[0], "")
+    assert r[1]["day_cu"] == "AC-50 (giữ nguyên)" and r[1]["day_moi"] == ""
+    assert _vt(da)[("Dây dẫn xây dựng mới", "(chưa ghi loại dây)")] == pytest.approx(60 * 3 * 1.02)
+    assert any("chưa ghi loại dây" in x for x in canh_bao_vat_lieu(da))
+
+
+def test_tieu_de_hien_trang_khong_bi_doc_thanh_xay_moi(tmp_path):
+    from openpyxl import Workbook
+    wb = Workbook()
+    wb.active.title = "Cot"
+    ws = wb["Cot"]
+    ws.append(["Tên cột", "Loại cột (hiện trạng)", "Loại cột", "Khoảng cột (m)", "Loại dây (hiện trạng)",
+               "Dây (thu hồi)", "Loại dây"])
+    ws.append(["1", "H7,5", "LT10", None, None, None, None])
+    ws.append(["2", "H7,5", "LT10", 40, "VX4x50", "VX4x35", "AL/XLPE4x95"])
+    f = tmp_path / "a.xlsx"
+    wb.save(f)
+    da = doc_excel(f)
+    c = da.tuyen[0].cot[1]
+    assert (c.loai_cot, c.loai_cot_cu, c.day, c.day_cu) == ("LT10", "H7,5", "AL/XLPE4x95", "VX4x50")
+    assert any("Dây (thu hồi)" in x for x in da.canh_bao_nhap)   # cột trùng ý nghĩa thứ hai được báo
+
+
+def test_cot_hien_co_ghi_mong_duoc_canh_bao():
+    da = _du_an_don([Cot("1", "LT10", "Néo cuối", trang_thai="Hiện có", mong="MT-4"),
+                     Cot("2", "LT10", "Néo cuối", 40, 0)], ap="22 kV", day_dan="AC-70")
+    assert any("cột hiện có nhưng có ghi móng" in x for x in canh_bao_vat_lieu(da))
+
+
+def test_cap_dien_ap_co_chu_di_kem_va_tieu_de_bang(tmp_path):
+    from ldcad.core.dien_ap import nhom_dien_ap
+    assert nhom_dien_ap("3 pha 0,4kV") == "HẠ ÁP" and nhom_dien_ap("ĐZ 22kV 3 pha") == "TRUNG ÁP"
+    cot = [Cot("1", "LT10", "Néo cuối"), Cot("2", "LT10", "Néo cuối", 40, 0)]
+    for ap, co, khong in (("", "ĐƯỜNG DÂY", "TRUNG ÁP"), ("110 kV", "CAO ÁP", "TRUNG ÁP"), ("3 pha 0,4kV", "HẠ ÁP", "TRUNG")):
+        da = _du_an_don(cot, ap=ap)
+        da.tuyen[0].ten = "Lộ có tên rất dài để kiểm tra dòng nhóm không bị cắt khi in ra giấy"
+        wb = load_workbook(ghi_bang_vat_lieu(da, CFG, tmp_path / "x.xlsx"))
+        ws = wb["LietKeTungCot"]
+        assert co in ws["A1"].value and khong not in ws["A1"].value
+        assert not wb["TongHop"]["A1"].value.rstrip().endswith("–")        # không thừa dấu gạch khi thiếu tên
+        gop = [str(m) for m in ws.merged_cells.ranges if m.min_row == 4]
+        from openpyxl.utils import get_column_letter
+        assert gop and gop[0].endswith(f"{get_column_letter(ws.max_column)}4")   # dòng nhóm gộp hết bề ngang

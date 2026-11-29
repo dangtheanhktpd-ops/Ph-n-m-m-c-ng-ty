@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..core.bom import ghi_bang_vat_lieu
+from ..core.bom import canh_bao_vat_lieu, ghi_bang_vat_lieu
 from ..core.checks import kiem_tra, kiem_tra_thong_tin
 from ..core.config import doc_cau_hinh, doc_cong_ty
 from ..core.excel_io import (COT_EXCEL, COT_VAT_TU, SO_HOC, LoiNhapLieu, chuan_hoa, doc_excel, doc_so,
@@ -419,7 +419,12 @@ class CuaSoChinh(QMainWindow):
             it.setData(Qt.UserRole, c.cot)
             it.setForeground(QColor("#c00000") if c.muc == "Lỗi" else QColor("#b36b00"))
             self.ds_canh_bao.addItem(it)
-        if not loi and not cbs:
+        vl = canh_bao_vat_lieu(du_an)
+        for s in vl:
+            it = QListWidgetItem(f"[Vật liệu] {s}")
+            it.setForeground(QColor("#b36b00"))
+            self.ds_canh_bao.addItem(it)
+        if not loi and not cbs and not vl:
             self.ds_canh_bao.addItem("✔ Không có cảnh báo")
         self.so_loi = len(loi) + sum(c.muc == "Lỗi" for c in cbs)
         self.nhan_tong.setText(f"{len(t.cot)} cột · {t.chieu_dai():,.0f} m\n"
