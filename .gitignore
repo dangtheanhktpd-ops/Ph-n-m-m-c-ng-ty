@@ -3,3 +3,10 @@ __pycache__/
 output/
 .venv/
 .pytest_cache/
+
+# Thư mục nhận file của công ty (bản đồ địa chính, khảo sát, hồ sơ đã duyệt, thư viện DWG...).
+# KHÔNG đưa nội dung lên GitHub: chỉ giữ khung thư mục và file hướng dẫn.
+dau_vao/**
+!dau_vao/README.md
+!dau_vao/*/
+!dau_vao/*/.gitkeep

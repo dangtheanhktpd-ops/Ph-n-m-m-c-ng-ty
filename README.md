@@ -86,6 +86,7 @@ ldcad/core/     mô hình dữ liệu, đọc/ghi Excel, kiểm tra, bảng vậ
 ldcad/drawing/  plan.py = vẽ tuyến + layout; quy_cach/ = bộ quy cách từng Điện lực (nét, ký hiệu, nhãn, khung tên)
 ldcad/app/      giao diện PySide6
 templates/      cau_hinh.xlsx = ngưỡng kiểm tra; cong_ty.xlsx = hồ sơ đơn vị thiết kế (Excel, tự sửa)
+dau_vao/        nơi để file của công ty (logo, thư viện DWG, công trình mẫu, mẫu Điện lực) – KHÔNG đưa lên GitHub
 samples/        số liệu mẫu (số liệu GIẢ để chạy thử)
 tests/          kiểm tra tự động: python -m pytest
 ```
