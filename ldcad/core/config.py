@@ -5,11 +5,37 @@ Kỹ sư tự sửa giá trị trong Excel, không cần sửa code.
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
 
-TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
+
+def thu_muc_goc() -> Path:
+    """Thư mục chứa templates/, samples/: bản đóng gói (.exe) thì là thư mục đặt file LDCAD.exe
+    (để kỹ sư tự sửa các file Excel cấu hình), chạy từ mã nguồn thì là thư mục dự án."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[2]
+
+
+def chuan_bi_dau_ra() -> None:
+    """Cho chương trình in được tiếng Việt ở mọi cửa sổ lệnh Windows; bản .exe không có cửa sổ
+    lệnh (stdout rỗng) thì bỏ phần in đi thay vì lỗi."""
+    import os
+
+    for ten in ("stdout", "stderr"):
+        luong = getattr(sys, ten)
+        if luong is None:
+            setattr(sys, ten, open(os.devnull, "w", encoding="utf-8"))
+            continue
+        try:
+            luong.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+TEMPLATES = thu_muc_goc() / "templates"
 CAU_HINH_FILE = TEMPLATES / "cau_hinh.xlsx"
 
 # Giá trị mặc định: GIẢ ĐỊNH cho mốc 1, chưa đối chiếu quy phạm -> [cần xác minh]

@@ -1,0 +1,76 @@
+# Dựng bản chạy trên Windows (LDCAD.exe, không cần cài Python) và tự chạy thử bản đó.
+# Kết quả: mục Artifacts của lần chạy -> "LDCAD-windows" (giải nén là chạy).
+name: Dong goi Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ldcad/**"
+      - "dong_goi/**"
+      - "templates/**"
+      - "samples/**"
+      - "requirements.txt"
+      - ".github/workflows/dong-goi-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Cai thu vien
+        run: python -m pip install -r requirements.txt pyinstaller pytest
+
+      - name: Kiem tra tu dong (pytest)
+        id: pytest
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+
+      - name: Dong goi
+        run: python dong_goi/dong_goi.py
+
+      - name: Tu thu ban dong goi (mo cua so, xuat DXF + PDF + bang vat lieu)
+        shell: pwsh
+        run: |
+          $ra = Join-Path $env:RUNNER_TEMP "tu_thu"
+          $mau = (Resolve-Path "dist\LDCAD\samples\mau_10_cot.xlsx").Path
+          $p = Start-Process -FilePath "dist\LDCAD\LDCAD.exe" -ArgumentList @("--tu-thu", "`"$ra`"", "`"$mau`"") -Wait -PassThru
+          if (Test-Path (Join-Path $ra "tu_thu.log")) { Get-Content (Join-Path $ra "tu_thu.log") -Encoding UTF8 }
+          Write-Host "Ma thoat: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Copy-Item -Recurse $ra "tu_thu"
+
+      - name: Ghi phien ban
+        shell: pwsh
+        run: |
+          $dong = @("LD-CAD ban chay thu tren Windows", "Commit: $env:GITHUB_SHA", "Ngay dung (UTC): $((Get-Date).ToUniversalTime().ToString('dd/MM/yyyy HH:mm'))", "Kiem tra tu dong: ${{ steps.pytest.outcome }}")
+          $dong | Set-Content "dist\LDCAD\PHIEN_BAN.txt" -Encoding UTF8
+          Get-ChildItem dist\LDCAD | Select-Object Name, Length
+          "{0:N0} MB" -f ((Get-ChildItem dist\LDCAD -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LDCAD-windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tu-thu
+          path: tu_thu/
+          retention-days: 30

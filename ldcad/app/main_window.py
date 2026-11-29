@@ -584,8 +584,47 @@ class CuaSoChinh(QMainWindow):
                 self.statusBar().showMessage(f"Đã xuất {f}", 6000)
 
 
+def tu_thu(thu_muc_ra: str, file_excel: str | None) -> int:
+    """Tự kiểm tra bản đóng gói (.exe) – không cần người bấm: mở cửa sổ, nạp số liệu, xuất DXF + PDF
+    + bảng vật liệu vào thu_muc_ra, ghi kết quả ra tu_thu.log. Trả về 0 nếu mọi bước đều được."""
+    import traceback
+
+    ra = Path(thu_muc_ra)
+    ra.mkdir(parents=True, exist_ok=True)
+    nhat_ky = [f"Python {sys.version.split()[0]} | đóng gói: {getattr(sys, 'frozen', False)} | file: {file_excel}"]
+    ma = 1
+    try:
+        app = QApplication.instance() or QApplication(sys.argv[:1])
+        w = CuaSoChinh(file_excel)
+        w.show()
+        app.processEvents()
+        w.cap_nhat()
+        du_an, loi = w.du_an()
+        nhat_ky.append(f"số cột: {sum(len(t.cot) for t in du_an.tuyen)} | lỗi nhập: {w.so_loi} | ô sai định dạng: {len(loi)}")
+        if w.so_loi or loi or not any(t.cot for t in du_an.tuyen):
+            raise RuntimeError("số liệu thử không hợp lệ hoặc trống")
+        dxf, ty_le = xuat_dxf(du_an, ra / "tu_thu_mat_bang.dxf")
+        nhat_ky.append(f"DXF: {dxf.stat().st_size} byte, tỷ lệ 1/{ty_le}")
+        pdf = xuat_pdf(dxf, ra / "tu_thu_mat_bang.pdf")
+        nhat_ky.append(f"PDF: {pdf.stat().st_size} byte")
+        vt = ghi_bang_vat_lieu(du_an, w.cfg, ra / "tu_thu_vat_lieu.xlsx")
+        nhat_ky.append(f"Bảng vật liệu: {Path(vt).stat().st_size} byte")
+        w.close()
+        app.processEvents()
+        nhat_ky.append("KẾT QUẢ: ĐẠT")
+        ma = 0
+    except Exception:  # noqa: BLE001 – ghi lại mọi lỗi để biết bản đóng gói hỏng ở đâu
+        nhat_ky.append(traceback.format_exc())
+        nhat_ky.append("KẾT QUẢ: KHÔNG ĐẠT")
+    (ra / "tu_thu.log").write_text("\n".join(nhat_ky) + "\n", encoding="utf-8")
+    return ma
+
+
 def chay(argv=None) -> int:
+    """python -m ldcad [file.xlsx]   |   LDCAD.exe --tu-thu <thư mục ra> [file.xlsx]"""
     argv = sys.argv if argv is None else argv
+    if len(argv) > 2 and argv[1] == "--tu-thu":
+        return tu_thu(argv[2], argv[3] if len(argv) > 3 else None)
     app = QApplication(argv)
     w = CuaSoChinh(argv[1] if len(argv) > 1 else None)
     w.show()

@@ -1,0 +1,31 @@
+﻿LĐ-CAD – BẢN CHẠY THỬ TRÊN WINDOWS
+====================================
+
+Phần mềm sinh bản vẽ mặt bằng tuyến đường dây (DXF, PDF khổ A3) và bảng vật liệu từ số liệu Excel.
+Bản này không cần cài đặt, không cần Python, không cần quyền quản trị.
+
+CÁCH CHẠY
+1. Giải nén cả thư mục LDCAD ra ổ cứng (ví dụ D:\LDCAD). Không chạy thẳng trong file zip.
+2. Bấm đúp "Chay thu voi so lieu mau.bat" để mở phần mềm với số liệu mẫu 10 cột
+   (số liệu GIẢ, chỉ để chạy thử). Hoặc bấm đúp LDCAD.exe để mở trống rồi bấm "Mở".
+3. Lần đầu Windows có thể hiện bảng xanh "Windows protected your PC" vì phần mềm chưa có chữ ký số:
+   bấm "More info" rồi "Run anyway". Lần mở đầu tiên chậm hơn bình thường (10-30 giây).
+
+THỬ GÌ
+- Sửa số liệu trong bảng (khoảng cột, góc lái, loại cột...), xem hình bên phải đổi theo.
+- Bấm "Kiểm tra" xem danh sách cảnh báo.
+- Bấm "Xuất DXF", mở file bằng AutoCAD: vào Layout "A3_MAT_BANG", in thử ra A3.
+- Bấm "Xuất PDF" và "Xuất bảng vật liệu".
+- Đổi "Quy cách ĐL" giữa Thái Nguyên và Thái Bình.
+
+FILE ANH TỰ SỬA ĐƯỢC (bằng Excel, sửa xong mở lại phần mềm)
+- templates\cong_ty.xlsx  : tên đơn vị thiết kế, chức danh, họ tên trong khung tên (tên công ty đang để trống).
+- templates\cau_hinh.xlsx : ngưỡng kiểm tra (khoảng cột tối đa, góc lái...). Các giá trị đang là GIẢ ĐỊNH.
+- samples\mau_10_cot.xlsx : số liệu mẫu, dùng làm khuôn để nhập tuyến thật.
+
+CHƯA CÓ TRONG BẢN NÀY
+- Nền bản đồ địa chính, mặt cắt dọc, trạm biến áp, tự chọn bản vẽ chi tiết, logo trong khung tên.
+- Đọc file DWG (hiện chỉ chạy được ở bản dành cho người lập trình).
+
+KHI GẶP LỖI
+Chụp màn hình lỗi, ghi lại anh vừa bấm gì, gửi kèm file Excel đang dùng.

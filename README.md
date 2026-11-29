@@ -30,6 +30,12 @@ python -m ldcad samples\mau_10_cot.xlsx          # mở giao diện
 python -m ldcad.cli samples\mau_10_cot.xlsx -o output --png --pdf   # xuất DXF + vật tư + ảnh + PDF
 ```
 
+## Bản chạy thử trên Windows (không cần cài Python)
+
+Mỗi lần mã nguồn thay đổi, GitHub tự dựng bản `LDCAD.exe` trên máy Windows và tự chạy thử bản đó (mở cửa sổ, nạp số liệu mẫu, xuất DXF + PDF + bảng vật liệu). Tải ở trang **Actions → Dong goi Windows → lần chạy mới nhất → Artifacts → LDCAD-windows** (cần đăng nhập GitHub). Giải nén, bấm đúp `Chay thu voi so lieu mau.bat`; hướng dẫn nằm trong `HUONG_DAN.txt`.
+
+Tự dựng trên máy mình: `pip install -r requirements.txt pyinstaller` rồi `python dong_goi/dong_goi.py` → thư mục `dist/LDCAD/`.
+
 ## Excel đầu vào
 
 - Sheet **ThongTin**: công trình, địa điểm, cấp điện áp, dây dẫn chung, số pha, tỷ lệ, **quy cách Điện lực**, giai đoạn, thời gian/năm, ký hiệu bản vẽ, tên bản vẽ, hạng mục, tên tuyến, hướng đoạn đầu. Ô để trống thì khung tên để trống (tên bản vẽ và hạng mục thì phần mềm tự đặt).

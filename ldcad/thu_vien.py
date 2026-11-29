@@ -25,6 +25,7 @@ from pathlib import Path
 import ezdxf
 from ezdxf import bbox, recover
 
+from .core.config import chuan_bi_dau_ra
 from .drawing.chu_cu import chuyen_ban_ve
 
 PHIEN_BAN_DWG = {"AC1009": "R12", "AC1012": "R13", "AC1014": "R14", "AC1015": "2000", "AC1018": "2004",
@@ -392,6 +393,7 @@ def nap_thu_muc(thu_muc: Path, thu_muc_ra: Path, bo_chuyen: str | None, ve: bool
 
 
 def main(argv=None) -> int:
+    chuan_bi_dau_ra()
     ap = argparse.ArgumentParser(description="Nạp thư viện bản vẽ chi tiết DWG/DXF: chuyển DXF Unicode + ảnh + danh mục")
     ap.add_argument("thu_muc", help="thư mục chứa file .dwg / .dxf")
     ap.add_argument("-o", "--out", default="output/thu_vien")

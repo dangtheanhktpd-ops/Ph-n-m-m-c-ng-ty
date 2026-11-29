@@ -7,12 +7,13 @@ from pathlib import Path
 
 from .core.bom import canh_bao_vat_lieu, ghi_bang_vat_lieu
 from .core.checks import kiem_tra, kiem_tra_thong_tin
-from .core.config import doc_cau_hinh, doc_cong_ty
+from .core.config import chuan_bi_dau_ra, doc_cau_hinh, doc_cong_ty
 from .core.excel_io import LoiNhapLieu, doc_excel
 from .drawing.plan import xuat_dxf, xuat_pdf, xuat_png
 
 
 def main(argv=None) -> int:
+    chuan_bi_dau_ra()
     ap = argparse.ArgumentParser(description="Sinh mặt bằng tuyến + bảng vật tư từ Excel")
     ap.add_argument("excel")
     ap.add_argument("-o", "--out", default="output")

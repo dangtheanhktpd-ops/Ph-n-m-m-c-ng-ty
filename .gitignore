@@ -10,3 +10,5 @@ dau_vao/**
 !dau_vao/README.md
 !dau_vao/*/
 !dau_vao/*/.gitkeep
+dist/
+build/
