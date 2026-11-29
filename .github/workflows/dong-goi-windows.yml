@@ -10,6 +10,7 @@ on:
       - "dong_goi/**"
       - "templates/**"
       - "samples/**"
+      - "tests/**"
       - "requirements.txt"
       - ".github/workflows/dong-goi-windows.yml"
 
@@ -33,9 +34,8 @@ jobs:
       - name: Cai thu vien
         run: python -m pip install -r requirements.txt pyinstaller pytest
 
+      # Bai kiem tra nao hong thi dung luon: khong dong goi ban co loi.
       - name: Kiem tra tu dong (pytest)
-        id: pytest
-        continue-on-error: true
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
@@ -57,7 +57,7 @@ jobs:
       - name: Ghi phien ban
         shell: pwsh
         run: |
-          $dong = @("LD-CAD ban chay thu tren Windows", "Commit: $env:GITHUB_SHA", "Ngay dung (UTC): $((Get-Date).ToUniversalTime().ToString('dd/MM/yyyy HH:mm'))", "Kiem tra tu dong: ${{ steps.pytest.outcome }}")
+          $dong = @("LD-CAD ban chay thu tren Windows", "Commit: $env:GITHUB_SHA", "Ngay dung (UTC): $((Get-Date).ToUniversalTime().ToString('dd/MM/yyyy HH:mm'))", "Kiem tra tu dong tren Windows: dat", "Tu thu ban dong goi (xuat DXF, PDF, bang vat lieu): dat")
           $dong | Set-Content "dist\LDCAD\PHIEN_BAN.txt" -Encoding UTF8
           Get-ChildItem dist\LDCAD | Select-Object Name, Length
           "{0:N0} MB" -f ((Get-ChildItem dist\LDCAD -Recurse | Measure-Object Length -Sum).Sum / 1MB)

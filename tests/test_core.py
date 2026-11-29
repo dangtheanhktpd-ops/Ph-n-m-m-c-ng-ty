@@ -356,11 +356,14 @@ def test_trang_in_a3_san_sang_plot(tmp_path):
 
 
 def test_xuat_pdf_dung_kho_a3(tmp_path):
-    import subprocess
+    import re
     f, _ = xuat_dxf(du_an_mau(), tmp_path / "a.dxf")
     pdf = xuat_pdf(f, tmp_path / "a.pdf")
-    info = subprocess.run(["pdfinfo", str(pdf)], capture_output=True, text=True).stdout
-    w, h = [float(x) for x in info.split("Page size:")[1].split("pts")[0].split(" x ")]
+    # đọc khổ trang ngay trong file PDF (không phụ thuộc công cụ ngoài -> chạy được cả trên Windows)
+    khung = re.findall(rb"/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]", pdf.read_bytes())
+    assert len(khung) == 1                                                            # đúng một trang
+    x0, y0, w, h = (float(v) for v in khung[0])
+    assert (x0, y0) == (0, 0)
     assert w == pytest.approx(1190.55, abs=1) and h == pytest.approx(841.89, abs=1)   # A3 ngang
 
 
