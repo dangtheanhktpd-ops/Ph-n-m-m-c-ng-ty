@@ -10,7 +10,7 @@ Nhập số liệu (Excel hoặc trên giao diện), phần mềm tự kiểm tr
 | **Bộ quy cách theo Điện lực**: Thái Nguyên (mặc định), Thái Bình | Tự chọn bản vẽ chi tiết theo mã vật tư, liệt kê bản vẽ (mốc 3) |
 | **Bảng vật liệu**: liệt kê từng vị trí cột (theo mẫu Thái Nguyên) + tổng hợp khối lượng | Bảng vật liệu theo mẫu Thái Bình |
 | Mặt bằng tuyến A3: nét, ký hiệu, nhãn cột, ghi chú dây, ô Ghi Chú theo từng quy cách | Mặt cắt dọc (mốc 4) |
-| **Khung tên đứng tên PTMC** (tên công ty, chức danh lấy từ `templates/cong_ty.xlsx`) | Trạm biến áp, file cài .exe (mốc 5) |
+| **Khung tên** theo bố cục bản mẫu; tên công ty, chức danh lấy từ `templates/cong_ty.xlsx` (tên để trống, điền khi in) | Trạm biến áp, file cài .exe (mốc 5) |
 | Xuất DXF (cài sẵn trang in A3), PDF A3, ảnh xem trước | Logo công ty trong khung tên; tuyến dài chia nhiều tờ |
 
 > **Lưu ý:** kích thước khung tên, cỡ chữ, nét đo từ bản scan (sai số ~0,1–0,5 mm) – cần đối chiếu file DWG/DXF gốc.
@@ -72,7 +72,7 @@ Ký hiệu vuông dùng cho loại cột bắt đầu bằng H, T (vd `H-8.5`, `
 
 ## Hồ sơ đơn vị thiết kế (khung tên)
 
-`templates/cong_ty.xlsx`: tên công ty (theo Giấy chứng nhận đăng ký doanh nghiệp), đơn vị cấp trên, 4 chức danh và họ tên. Hiện là **CÔNG TY CỔ PHẦN THIẾT BỊ PTM CARE**; chức danh *Giám đốc – C.N.T.K – C.T.T.K.Đ – Kiểm tra* là giả định theo bản vẽ mẫu, họ tên để trống. Sửa trong Excel, không sửa code. Trong AutoCAD bấm đúp vào khung tên để điền/sửa từng ô.
+`templates/cong_ty.xlsx`: tên công ty, đơn vị cấp trên, 4 chức danh và họ tên. **Tên công ty mặc định để trống** – bản vẽ đứng tên công ty nào thì điền khi in (ghi theo Giấy chứng nhận đăng ký doanh nghiệp), trong file Excel này hoặc bấm đúp vào khung tên trong AutoCAD. Chức danh *Giám đốc – C.N.T.K – C.T.T.K.Đ – Kiểm tra* là giả định theo bản vẽ mẫu, họ tên để trống.
 
 ## Hồ sơ nộp: CAD + PDF
 

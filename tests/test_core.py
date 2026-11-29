@@ -372,7 +372,7 @@ def test_xuat_png_du_net(tmp_path):
     assert w > 3000 and abs(w / h - 420 / 297) < 0.01
 
 
-# ---------- bộ quy cách Thái Nguyên + khung tên PTMC ----------
+# ---------- bộ quy cách Thái Nguyên + khung tên đơn vị thiết kế ----------
 def test_mac_dinh_la_thai_nguyen():
     from ldcad.core.models import ThongTin
     assert ThongTin().quy_cach == "Thái Nguyên" and set(DANH_SACH) == {"Thái Nguyên", "Thái Bình"}
@@ -410,15 +410,18 @@ def test_tn_nhan_cot_khoang_cot_ghi_chu_day(tmp_path):
     assert gc == {"Từ 1-:-3", "AC-50", "Từ 3-:-10", "AC70/11-XLPE"}
 
 
-def test_tn_khung_ten_ptmc(tmp_path):
-    from ldcad.core.config import CONG_TY_MAC_DINH
-    f, ty_le = xuat_dxf(du_an_mau(), tmp_path / "a.dxf", cong_ty=CONG_TY_MAC_DINH)
+CONG_TY_THU = {"ten_cong_ty": "CÔNG TY TƯ VẤN THIẾT KẾ MẪU", "don_vi_cap_tren": "",
+               "chuc_danh": ["Giám đốc", "C.N.T.K", "C.T.T.K.Đ", "Kiểm tra"], "ho_ten": ["", "", "", ""]}
+
+
+def test_tn_khung_ten_don_vi_thiet_ke(tmp_path):
+    f, ty_le = xuat_dxf(du_an_mau(), tmp_path / "a.dxf", cong_ty=CONG_TY_THU)
     doc = ezdxf.readfile(f)
     psp = doc.paperspace("A3_MAT_BANG")
     kt = [e for e in psp.query("INSERT") if e.dxf.name == "KHUNG_TEN_TN_A3"]
     assert len(kt) == 1
     gt = {a.dxf.tag: a.dxf.text for a in kt[0].attribs}
-    assert gt["DON_VI"] == "CÔNG TY CỔ PHẦN THIẾT BỊ PTM CARE"
+    assert gt["DON_VI"] == "CÔNG TY TƯ VẤN THIẾT KẾ MẪU"
     assert "DON_VI_CAP_TREN" not in gt                    # không có cấp trên -> tên công ty 1 dòng, căn giữa
     assert gt["HANG_MUC"] == "PHẦN ĐƯỜNG DÂY TRUNG ÁP" and gt["TY_LE"] == f"1/{ty_le}"
     assert [gt[f"CHUC_DANH_{i}"] for i in range(1, 5)] == ["Giám đốc", "C.N.T.K", "C.T.T.K.Đ", "Kiểm tra"]
@@ -460,8 +463,10 @@ def test_quy_cach_la_bao_loi_va_excel_giu_truong_moi(tmp_path):
 def test_ho_so_cong_ty(tmp_path):
     from ldcad.core.config import doc_cong_ty, tao_file_cong_ty
     ct = doc_cong_ty(tao_file_cong_ty(tmp_path / "ct.xlsx"))
-    assert ct["ten_cong_ty"] == "CÔNG TY CỔ PHẦN THIẾT BỊ PTM CARE"
+    assert ct["ten_cong_ty"] == ""                       # mặc định để trống, điền khi in
     assert ct["chuc_danh"][0] == "Giám đốc" and ct["ho_ten"] == ["", "", "", ""]
+    ct = doc_cong_ty(tao_file_cong_ty(tmp_path / "ct2.xlsx", CONG_TY_THU))
+    assert ct["ten_cong_ty"] == "CÔNG TY TƯ VẤN THIẾT KẾ MẪU"
     assert doc_cong_ty(tmp_path / "khong_co.xlsx") == {}
 
 
@@ -509,7 +514,7 @@ def test_ho_so_cong_ty_hong_khong_lam_sap(tmp_path):
 def test_chu_dai_duoc_ep_vua_o_khung_ten(tmp_path):
     from ldcad.drawing.quy_cach.chung import rong_chu
     qc = lay_quy_cach("Thái Nguyên")
-    ct = {"ten_cong_ty": "CÔNG TY CỔ PHẦN THIẾT BỊ PTM CARE", "chuc_danh": ["Giám đốc"] * 4,
+    ct = {"ten_cong_ty": "CÔNG TY TƯ VẤN THIẾT KẾ MẪU", "chuc_danh": ["Giám đốc"] * 4,
           "ho_ten": ["Nguyễn Thị Phương Thảo Nguyên"] * 4}
     da = du_an_mau()
     da.thong_tin.ten_cong_trinh = "Xây dựng, cải tạo nâng cao năng lực vận hành lưới điện " * 4
@@ -691,3 +696,44 @@ def test_cap_dien_ap_co_chu_di_kem_va_tieu_de_bang(tmp_path):
         gop = [str(m) for m in ws.merged_cells.ranges if m.min_row == 4]
         from openpyxl.utils import get_column_letter
         assert gop and gop[0].endswith(f"{get_column_letter(ws.max_column)}4")   # dòng nhóm gộp hết bề ngang
+
+
+def test_khung_ten_mac_dinh_de_trong_ten_cong_ty(tmp_path):
+    """Bản vẽ đứng tên công ty nào thì điền khi in: mặc định ô đơn vị thiết kế để trống."""
+    from ldcad.core.config import CONG_TY_MAC_DINH
+    f, _ = xuat_dxf(du_an_mau(), tmp_path / "a.dxf", cong_ty=CONG_TY_MAC_DINH)
+    kt = [e for e in ezdxf.readfile(f).paperspace("A3_MAT_BANG").query("INSERT")
+          if e.dxf.name == "KHUNG_TEN_TN_A3"][0]
+    assert {a.dxf.tag: a.dxf.text for a in kt.attribs}["DON_VI"] == ""
+
+
+# ---------- chữ Việt bảng mã cũ trong bản vẽ CAD ----------
+def test_vni_sang_unicode():
+    from ldcad.core.ma_cu import vni_sang_unicode as v
+    assert v("Tyû leä") == "Tỷ lệ" and v("Kyù hieäu baûn veõ") == "Ký hiệu bản vẽ"
+    assert v("CHUÛ ÑAÀU TÖ") == "CHỦ ĐẦU TƯ" and v("ÑÔN VÒ TÖ VAÁN THIEÁT KEÁ") == "ĐƠN VỊ TƯ VẤN THIẾT KẾ"
+    assert v("VAØ XAÂY DÖÏNG ÑIEÄN") == "VÀ XÂY DỰNG ĐIỆN" and v("Ngaøy laäp") == "Ngày lập"
+    assert v("Chuû trì thieát keá ñieän") == "Chủ trì thiết kế điện" and v("P.Giaùm Ñoác") == "P.Giám Đốc"
+    assert v("ÑÒA ÑIEÅM XAÂY DÖÏNG") == "ĐỊA ĐIỂM XÂY DỰNG" and v("TÆNH") == "TỈNH"
+    assert v("Xaø ñôõ 22kV, moùng MT-4") == "Xà đỡ 22kV, móng MT-4"
+    assert v("ABC 123 x-4") == "ABC 123 x-4"                    # chữ không dấu giữ nguyên
+
+
+def test_tcvn3_sang_unicode():
+    from ldcad.core.ma_cu import tcvn3_sang_unicode as t
+    assert t("§ÊU NèI XUÊT TUYÕN,", phong_hoa=True) == "ĐẤU NỐI XUẤT TUYẾN,"
+    assert t("C¶I T¹O C¸C §¦êNG D¢Y TRUNG ¸p", phong_hoa=True) == "CẢI TẠO CÁC ĐƯỜNG DÂY TRUNG ÁP"
+    assert t("THIÕT KÕ B¶N VÏ THI C¤NG", phong_hoa=True) == "THIẾT KẾ BẢN VẼ THI CÔNG"
+    assert t("Xµ ®ì, mãng cét, tiÕp ®Þa") == "Xà đỡ, móng cột, tiếp địa"
+    assert t("Kho¶ng cét 95m") == "Khoảng cột 95m"
+
+
+def test_bang_ma_theo_ten_phong():
+    from ldcad.core.ma_cu import bang_ma_cua_phong as b, sang_unicode
+    assert b("VNI-Times") == ("vni", False) and b("VNI- HELVE CONDE") == ("vni", False)
+    assert b("D:\\r13\\com\\fonts\\Vnitau.shx") == ("vni", False)
+    assert b(".VnTime") == ("tcvn3", False) and b("VNARIALB.TTF") == ("tcvn3", False)
+    assert b(".VnTimeH") == ("tcvn3", True) and b("VnAvantH") == ("tcvn3", True)
+    assert b("VHARIALB.TTF") == ("tcvn3", True) and b("VHHELS.TTF") == ("tcvn3", True)
+    assert b("arial.ttf") == ("unicode", False) and b("txt") == ("unicode", False) and b("") == ("unicode", False)
+    assert sang_unicode("Tyû leä", "VNI-Times") == "Tỷ lệ" and sang_unicode("Tỷ lệ", "arial.ttf") == "Tỷ lệ"

@@ -50,10 +50,11 @@ def doc_cau_hinh(path: Path = CAU_HINH_FILE) -> dict[str, float]:
 # ---------------- hồ sơ đơn vị thiết kế (khung tên) ----------------
 CONG_TY_FILE = TEMPLATES / "cong_ty.xlsx"
 SO_CHUC_DANH = 4
-# Tên pháp nhân lấy theo Giấy chứng nhận đăng ký doanh nghiệp; khi thay đổi đăng ký thì sửa
-# trong file Excel, không sửa code. Chức danh là GIẢ ĐỊNH theo bản vẽ mẫu – chỉnh theo thực tế.
+# Tên đơn vị thiết kế ĐỂ TRỐNG: bản vẽ đứng tên công ty nào thì điền khi in (trong file Excel này
+# hoặc bấm đúp vào khung tên trong AutoCAD), ghi đúng theo Giấy chứng nhận đăng ký doanh nghiệp.
+# Chức danh là GIẢ ĐỊNH theo bản vẽ mẫu – chỉnh theo thực tế.
 CONG_TY_MAC_DINH = {
-    "ten_cong_ty": "CÔNG TY CỔ PHẦN THIẾT BỊ PTM CARE",
+    "ten_cong_ty": "",
     "don_vi_cap_tren": "",
     "chuc_danh": ["Giám đốc", "C.N.T.K", "C.T.T.K.Đ", "Kiểm tra"],
     "ho_ten": ["", "", "", ""],
@@ -66,7 +67,8 @@ def tao_file_cong_ty(path: Path = CONG_TY_FILE, du_lieu: dict | None = None) -> 
     ws = wb.active
     ws.title = "CongTy"
     ws.append(["Mục", "Giá trị", "Ghi chú"])
-    ws.append(["Tên công ty", d["ten_cong_ty"], "Theo Giấy chứng nhận đăng ký doanh nghiệp"])
+    ws.append(["Tên công ty", d["ten_cong_ty"],
+               "Để trống = khung tên để trống. Khi điền: ghi theo Giấy chứng nhận đăng ký doanh nghiệp"])
     ws.append(["Đơn vị cấp trên", d["don_vi_cap_tren"], "Để trống nếu không có"])
     for i in range(SO_CHUC_DANH):
         ws.append([f"Chức danh {i + 1}", d["chuc_danh"][i],
