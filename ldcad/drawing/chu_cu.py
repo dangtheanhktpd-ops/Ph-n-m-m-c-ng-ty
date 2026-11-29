@@ -157,5 +157,6 @@ def chuyen_ban_ve(doc) -> dict[str, int]:
         f = phong_cua_kieu[st.dxf.name.lower()]
         if bang_ma_cua_phong(f)[0] != "unicode" or _la_symbol(f):
             st.dxf.font = _phong_thay_the(f)
+            st.discard_extended_font_data()     # tên họ phông cũ (.VnArial...) ghi kèm: bỏ, kẻo vẫn bị dùng
     doc.appids.add(DA_CHUYEN)
     return dict(dem)

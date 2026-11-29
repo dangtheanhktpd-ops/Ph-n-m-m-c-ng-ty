@@ -79,12 +79,25 @@ Ký hiệu vuông dùng cho loại cột bắt đầu bằng H, T (vd `H-8.5`, `
 - **CAD**: file DXF, Layout `A3_MAT_BANG` đã cài sẵn trang in *DWG To PDF.pc3 – ISO full bleed A3 – monochrome.ctb – tỷ lệ 1:1*. Trong AutoCAD mở Layout, Plot hoặc Publish là ra PDF đúng khổ. Cần DWG thì mở DXF và Save As DWG.
 - **PDF**: nút *Xuất PDF* (hoặc `--pdf`) xuất thẳng PDF vector A3, kèm DXF cùng tên để hai bản luôn khớp nhau.
 
+## Nạp thư viện bản vẽ chi tiết (DWG / DXF cũ)
+
+```
+python -m ldcad.thu_vien dau_vao/02_thu_vien_ban_ve_chi_tiet -o output/thu_vien --dwg2dxf <đường dẫn dwg2dxf>
+```
+
+Mỗi file (xà, móng, tiếp địa, sơ đồ cột...) được: chuyển DWG → DXF, **đổi chữ VNI / TCVN3 sang Unicode** (kiểu chữ về Arial / Times), lưu bản DXF Unicode, dựng ảnh xem trước và ghi một dòng vào `danh_muc_thu_vien.xlsx`. File gốc không bị sửa; kết quả nằm trong `output/` (không đưa lên GitHub).
+
+- File `.dxf` đọc trực tiếp. File `.dwg` cần chương trình `dwg2dxf` (LibreDWG, mã nguồn mở). **LibreDWG không đọc được mọi file**: file nào giải mã hỏng thì danh mục ghi *LỖI* – khi đó mở file trong AutoCAD, *Save As → DXF* rồi nạp lại. File đọc được nhưng bộ chuyển đổi có báo lỗi thì danh mục ghi rõ "phải đối chiếu ảnh với bản gốc".
+- Khung tên dạng xref (tham chiếu file khác) không đi theo bản vẽ – ảnh xem trước sẽ không có khung.
+- Chưa xử lý: phông SHX gõ kiểu phím số (chữ lưu dạng `Thi36t k36`), ảnh OLE dán trong bản vẽ.
+
 ## Cấu trúc
 
 ```
 ldcad/core/     mô hình dữ liệu, đọc/ghi Excel, kiểm tra, bảng vật liệu (bom.py)
 ldcad/drawing/  plan.py = vẽ tuyến + layout; quy_cach/ = bộ quy cách từng Điện lực (nét, ký hiệu, nhãn, khung tên)
 ldcad/app/      giao diện PySide6
+ldcad/thu_vien.py  nạp thư viện bản vẽ chi tiết DWG/DXF cũ (chuyển chữ sang Unicode, ảnh, danh mục)
 templates/      cau_hinh.xlsx = ngưỡng kiểm tra; cong_ty.xlsx = hồ sơ đơn vị thiết kế (Excel, tự sửa)
 dau_vao/        nơi để file của công ty (logo, thư viện DWG, công trình mẫu, mẫu Điện lực) – KHÔNG đưa lên GitHub
 samples/        số liệu mẫu (số liệu GIẢ để chạy thử)
