@@ -1,4 +1,7 @@
 """Nạp thư viện bản vẽ chi tiết: sửa DXF do bộ chuyển đổi tạo ra, chuyển chữ, lập danh mục."""
+import os
+from pathlib import Path
+
 import ezdxf
 import openpyxl
 
@@ -56,6 +59,21 @@ def test_dwg_khi_chua_co_bo_chuyen(tmp_path):
     kq = nap_file(dwg, tmp_path / "ra", None)
     assert "chưa có chương trình chuyển" in kq["loi"] and kq["phien_ban"] == "2007"
     assert tim_bo_chuyen(str(tmp_path / "khong_co.exe")) in (None, tim_bo_chuyen())
+
+
+def test_thu_tu_tim_bo_chuyen(tmp_path, monkeypatch):
+    # không chỉ định: ưu tiên dwg2dxf_acs (ACadSharp) hơn dwg2dxf (LibreDWG); chỉ định thì theo chỉ định
+    duoi = ".exe" if os.name == "nt" else ""
+    for ten in ("dwg2dxf", "dwg2dxf_acs"):
+        f = tmp_path / (ten + duoi)
+        f.write_bytes(b"")
+        f.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("LDCAD_DWG2DXF", raising=False)
+    assert Path(tim_bo_chuyen()).stem == "dwg2dxf_acs"
+    monkeypatch.setenv("LDCAD_DWG2DXF", str(tmp_path / ("dwg2dxf" + duoi)))
+    assert Path(tim_bo_chuyen()).stem == "dwg2dxf"
+    assert Path(tim_bo_chuyen(str(tmp_path / ("dwg2dxf_acs" + duoi)))).stem == "dwg2dxf_acs"
 
 
 def test_dxf_hong_khong_lam_dung_ca_thu_muc(tmp_path):

@@ -17,6 +17,9 @@ DA_CHUYEN = "LDCAD_DA_CHUYEN_UNICODE"          # đánh dấu trong bản vẽ: 
 # phông Symbol: chữ Latin hiển thị thành chữ Hy Lạp (hay dùng cho ký hiệu đường kính, góc...)
 _SYMBOL = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
                    "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖαβχδεφγηιϕκλμνοπθρστυϖωξψζ"))
+# vài dấu của phông Symbol có hình khác hẳn ký tự gõ vào ("$" hiện thành "∃": que hàn loại ∃42).
+# Không đổi \ ^ { } vì đó là ký tự điều khiển của MTEXT.
+_SYMBOL.update({'"': "∀", "$": "∃", "'": "∋", "@": "≅", "~": "∼"})
 _CO_THAM_SO = set("HACcQTWp")                  # mã định dạng MTEXT có tham số, kết thúc bằng ';'
 
 

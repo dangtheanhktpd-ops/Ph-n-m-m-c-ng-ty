@@ -44,6 +44,9 @@ def test_mtext_doi_phong_giua_dong():
     assert chuyen_mtext(r"{\f.VnTimeH|b1;\H0.6x;\Pxµ phô\PXP-1} mãng", ".VnArial") \
         == r"{\fTimes New Roman|b1;\H0.6x;\PXÀ PHỤ\PXP-1} móng"       # hết ngoặc: về phông của kiểu chữ
     assert chuyen_mtext(r"Lç {\fSymbol|b0|i0|c2|p18;F}18", "VNARIAL.TTF") == r"Lỗ {\fArial|b0|i0|c2|p18;Φ}18"
+    # dấu của phông Symbol: "$" là "∃" (que hàn loại ∃42); ra khỏi đoạn Symbol thì "$" giữ nguyên
+    assert chuyen_mtext(r"lo¹i \fSymbol|b0|i0|c2|p18;$\f.VnArial|b0|i0|c0|p34;42 gi¸ 5$", "VNARIAL.TTF") \
+        == r"loại \fArial|b0|i0|c2|p18;∃\fArial|b0|i0|c0|p34;42 giá 5$"
     assert chuyen_mtext(r"A\\B \{x\} Tû lÖ", ".VnTime") == r"A\\B \{x\} Tỷ lệ"
     assert chuyen_mtext(r"\fArial|b0;Tỷ lệ 1/50", "arial.ttf") == r"\fArial|b0;Tỷ lệ 1/50"
 

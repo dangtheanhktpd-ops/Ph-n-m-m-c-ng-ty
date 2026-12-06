@@ -88,12 +88,19 @@ Ký hiệu vuông dùng cho loại cột bắt đầu bằng H, T (vd `H-8.5`, `
 ## Nạp thư viện bản vẽ chi tiết (DWG / DXF cũ)
 
 ```
-python -m ldcad.thu_vien dau_vao/02_thu_vien_ban_ve_chi_tiet -o output/thu_vien --dwg2dxf <đường dẫn dwg2dxf>
+python -m ldcad.thu_vien dau_vao/02_thu_vien_ban_ve_chi_tiet -o output/thu_vien --dwg2dxf <đường dẫn bộ chuyển DWG>
 ```
 
 Mỗi file (xà, móng, tiếp địa, sơ đồ cột...) được: chuyển DWG → DXF, **đổi chữ VNI / TCVN3 sang Unicode** (kiểu chữ về Arial / Times), lưu bản DXF Unicode, dựng ảnh xem trước và ghi một dòng vào `danh_muc_thu_vien.xlsx`. File gốc không bị sửa; kết quả nằm trong `output/` (không đưa lên GitHub).
 
-- File `.dxf` đọc trực tiếp. File `.dwg` cần chương trình `dwg2dxf` (LibreDWG, mã nguồn mở). **LibreDWG không đọc được mọi file**: file nào giải mã hỏng thì danh mục ghi *LỖI* – khi đó mở file trong AutoCAD, *Save As → DXF* rồi nạp lại. File đọc được nhưng bộ chuyển đổi có báo lỗi thì danh mục ghi rõ "phải đối chiếu ảnh với bản gốc".
+- File `.dxf` đọc trực tiếp. File `.dwg` cần một chương trình chuyển DWG → DXF. Nên dùng **`dwg2dxf_acs`** (mã nguồn trong `cong_cu/dwg2dxf_acs`, dựa trên thư viện mã nguồn mở ACadSharp, giấy phép MIT). Dựng một lần, cần .NET SDK 8:
+
+  ```
+  dotnet build cong_cu/dwg2dxf_acs -c Release -o <thư mục đặt bộ chuyển>
+  ```
+
+  rồi chỉ `--dwg2dxf` tới file `dwg2dxf_acs` (Windows: `dwg2dxf_acs.exe`) trong thư mục đó. Chạy thử ngày 06/12/2026 trên 18 file thư viện DWG đời 2004 / 2007: đọc được cả 18. `dwg2dxf` của LibreDWG vẫn dùng được (cùng cách gọi) nhưng chỉ đọc được 10/18 file và làm sai thứ tự các ghi chú dài.
+- Bộ chuyển nào cũng có thể đọc thiếu: file giải mã hỏng thì danh mục ghi *LỖI* – khi đó mở file trong AutoCAD, *Save As → DXF* rồi nạp lại. File đọc được nhưng bộ chuyển đổi có báo lỗi thì danh mục ghi rõ "phải đối chiếu ảnh với bản gốc". **Ảnh xem trước luôn phải được người thiết kế đối chiếu với bản gốc trước khi dùng.**
 - Khung tên dạng xref (tham chiếu file khác) không đi theo bản vẽ – ảnh xem trước sẽ không có khung.
 - Chưa xử lý: phông SHX gõ kiểu phím số (chữ lưu dạng `Thi36t k36`), ảnh OLE dán trong bản vẽ.
 
@@ -104,6 +111,7 @@ ldcad/core/     mô hình dữ liệu, đọc/ghi Excel, kiểm tra, bảng vậ
 ldcad/drawing/  plan.py = vẽ tuyến + layout; quy_cach/ = bộ quy cách từng Điện lực (nét, ký hiệu, nhãn, khung tên)
 ldcad/app/      giao diện PySide6
 ldcad/thu_vien.py  nạp thư viện bản vẽ chi tiết DWG/DXF cũ (chuyển chữ sang Unicode, ảnh, danh mục)
+cong_cu/dwg2dxf_acs/  bộ chuyển DWG -> DXF (C#, thư viện ACadSharp) dùng cho bước nạp thư viện
 templates/      cau_hinh.xlsx = ngưỡng kiểm tra; cong_ty.xlsx = hồ sơ đơn vị thiết kế (Excel, tự sửa)
 dau_vao/        nơi để file của công ty (logo, thư viện DWG, công trình mẫu, mẫu Điện lực) – KHÔNG đưa lên GitHub
 samples/        số liệu mẫu (số liệu GIẢ để chạy thử)

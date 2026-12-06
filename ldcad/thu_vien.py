@@ -1,7 +1,11 @@
 """Nạp thư viện bản vẽ chi tiết (file DWG / DXF cũ: xà, móng, tiếp địa, sơ đồ cột...).
 
 Mỗi file đi qua 4 bước:
-  1. DWG -> DXF bằng chương trình chuyển đổi ngoài (dwg2dxf của LibreDWG). File DXF thì bỏ qua bước này.
+  1. DWG -> DXF bằng chương trình chuyển đổi ngoài. File DXF thì bỏ qua bước này. Dùng được hai bộ chuyển
+     (cùng cách gọi "-y -o <ra.dxf> <vào.dwg>"):
+       - dwg2dxf_acs (mã nguồn trong cong_cu/dwg2dxf_acs, dựa trên thư viện ACadSharp) – nên dùng: đọc được
+         cả những file DWG đời 2004 / 2007 mà LibreDWG giải mã hỏng;
+       - dwg2dxf của LibreDWG.
   2. Chuyển chữ VNI / TCVN3 sang Unicode, đổi kiểu chữ sang Arial / Times (ldcad.drawing.chu_cu).
   3. Lưu bản DXF Unicode + ảnh xem trước để đối chiếu với bản gốc.
   4. Ghi một dòng vào danh mục (Excel): phiên bản DWG, số đối tượng, kích thước, các tiêu đề đọc được.
@@ -9,7 +13,8 @@ Mỗi file đi qua 4 bước:
 File gốc không bị sửa. Kết quả nằm trong thư mục xuất (mặc định output/thu_vien, không đưa lên GitHub).
 
 Chạy:  python -m ldcad.thu_vien dau_vao/02_thu_vien_ban_ve_chi_tiet -o output/thu_vien
-       (chỉ định chương trình chuyển đổi: --dwg2dxf <đường dẫn>, hoặc biến môi trường LDCAD_DWG2DXF)
+       (chỉ định chương trình chuyển đổi: --dwg2dxf <đường dẫn>, hoặc biến môi trường LDCAD_DWG2DXF;
+        không chỉ định thì tìm dwg2dxf_acs rồi dwg2dxf trong PATH)
 """
 from __future__ import annotations
 
@@ -33,11 +38,12 @@ PHIEN_BAN_DWG = {"AC1009": "R12", "AC1012": "R13", "AC1014": "R14", "AC1015": "2
 
 
 def tim_bo_chuyen(chi_dinh: str | None = None) -> str | None:
-    """Đường dẫn chương trình dwg2dxf: tham số -> biến môi trường LDCAD_DWG2DXF -> PATH."""
+    """Đường dẫn chương trình chuyển DWG -> DXF: tham số -> biến môi trường LDCAD_DWG2DXF -> PATH
+    (ưu tiên dwg2dxf_acs, rồi dwg2dxf của LibreDWG)."""
     for ung_vien in (chi_dinh, os.environ.get("LDCAD_DWG2DXF")):
         if ung_vien and Path(ung_vien).is_file():
             return str(ung_vien)
-    return shutil.which("dwg2dxf")
+    return shutil.which("dwg2dxf_acs") or shutil.which("dwg2dxf")
 
 
 def phien_ban_dwg(path: Path) -> str:
@@ -397,7 +403,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Nạp thư viện bản vẽ chi tiết DWG/DXF: chuyển DXF Unicode + ảnh + danh mục")
     ap.add_argument("thu_muc", help="thư mục chứa file .dwg / .dxf")
     ap.add_argument("-o", "--out", default="output/thu_vien")
-    ap.add_argument("--dwg2dxf", help="đường dẫn chương trình dwg2dxf (LibreDWG)")
+    ap.add_argument("--dwg2dxf", help="đường dẫn chương trình chuyển DWG sang DXF (dwg2dxf_acs hoặc dwg2dxf của LibreDWG)")
     ap.add_argument("--khong-anh", action="store_true", help="không dựng ảnh xem trước (nhanh hơn)")
     a = ap.parse_args(argv)
     if not Path(a.thu_muc).is_dir():
@@ -405,7 +411,7 @@ def main(argv=None) -> int:
         return 1
     bo_chuyen = tim_bo_chuyen(a.dwg2dxf)
     if not bo_chuyen:
-        print("[Cảnh báo] Chưa có chương trình dwg2dxf: chỉ xử lý được file .dxf. "
+        print("[Cảnh báo] Chưa có chương trình chuyển DWG sang DXF: chỉ xử lý được file .dxf. "
               "Trong AutoCAD có thể lưu bản vẽ dạng DXF (Save As) rồi chạy lại.")
     ds = nap_thu_muc(Path(a.thu_muc), Path(a.out), bo_chuyen, ve=not a.khong_anh)
     loi = [k for k in ds if k["loi"]]
