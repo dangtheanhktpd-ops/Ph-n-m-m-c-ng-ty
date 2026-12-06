@@ -43,7 +43,7 @@ jobs:
       - name: Dong goi
         run: python dong_goi/dong_goi.py
 
-      - name: Tu thu ban dong goi (mo cua so, xuat DXF + PDF + bang vat lieu)
+      - name: Tu thu ban dong goi (mo cua so, xuat DXF + PDF + bang vat lieu + bo ho so, nhap toa do)
         shell: pwsh
         run: |
           $ra = Join-Path $env:RUNNER_TEMP "tu_thu"
@@ -57,7 +57,7 @@ jobs:
       - name: Ghi phien ban
         shell: pwsh
         run: |
-          $dong = @("LD-CAD ban chay thu tren Windows", "Commit: $env:GITHUB_SHA", "Ngay dung (UTC): $((Get-Date).ToUniversalTime().ToString('dd/MM/yyyy HH:mm'))", "Kiem tra tu dong tren Windows: dat", "Tu thu ban dong goi (xuat DXF, PDF, bang vat lieu): dat")
+          $dong = @("LD-CAD ban chay thu tren Windows", "Commit: $env:GITHUB_SHA", "Ngay dung (UTC): $((Get-Date).ToUniversalTime().ToString('dd/MM/yyyy HH:mm'))", "Kiem tra tu dong tren Windows: dat", "Tu thu ban dong goi (xuat DXF, PDF, bang vat lieu, bo ho so nhieu to, nhap toa do KML): dat")
           $dong | Set-Content "dist\LDCAD\PHIEN_BAN.txt" -Encoding UTF8
           Get-ChildItem dist\LDCAD | Select-Object Name, Length
           "{0:N0} MB" -f ((Get-ChildItem dist\LDCAD -Recurse | Measure-Object Length -Sum).Sum / 1MB)

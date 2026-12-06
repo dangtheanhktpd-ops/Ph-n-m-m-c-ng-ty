@@ -1,7 +1,8 @@
 ﻿LĐ-CAD – BẢN CHẠY THỬ TRÊN WINDOWS
 ====================================
 
-Phần mềm sinh bản vẽ mặt bằng tuyến đường dây (DXF, PDF khổ A3) và bảng vật liệu từ số liệu Excel.
+Phần mềm sinh bộ hồ sơ bản vẽ đường dây (DXF, PDF khổ A3): mặt bằng tuyến, bảng kê cột, bảng vật liệu
+từ số liệu Excel hoặc tọa độ Google Earth / GPS.
 Bản này không cần cài đặt, không cần Python, không cần quyền quản trị.
 
 CÁCH CHẠY
@@ -14,17 +15,49 @@ CÁCH CHẠY
 THỬ GÌ
 - Sửa số liệu trong bảng (khoảng cột, góc lái, loại cột...), xem hình bên phải đổi theo.
 - Bấm "Kiểm tra" xem danh sách cảnh báo.
-- Bấm "Xuất DXF", mở file bằng AutoCAD: vào Layout "A3_MAT_BANG", in thử ra A3.
-- Bấm "Xuất PDF" và "Xuất bảng vật liệu".
+- Bấm "Xuất DXF mặt bằng", mở file bằng AutoCAD: vào Layout "A3_MAT_BANG", in thử ra A3.
+- Bấm "Xuất PDF mặt bằng" và "Xuất bảng Excel".
 - Đổi "Quy cách ĐL" giữa Thái Nguyên và Thái Bình.
+
+BA TÍNH NĂNG MỚI (bản 07/12/2026)
+1. BẢNG KÊ CỘT
+   Bấm "Xuất bảng Excel": file có thêm sheet "BangKeCot" - mỗi cột một dòng: số hiệu, loại cột, chức năng,
+   khoảng cột, cộng dồn, góc lái (trái / phải), tọa độ X - Y, móng, xà, tiếp địa. Bảng này cũng là một tờ
+   trong bộ hồ sơ (mục 2). Nhờ anh soát: tên các cột trong bảng, cách ghi góc lái, thứ tự cột có đúng thói
+   quen làm hồ sơ không.
+2. BỘ HỒ SƠ TRONG MỘT FILE DXF
+   Bấm "Xuất bộ hồ sơ (DXF + PDF)": ra 1 file DXF và 1 file PDF cùng tên. Mở DXF bằng AutoCAD, phía dưới có
+   các thẻ: 00_DANH_MUC, 01_MAT_BANG, 02_BANG_KE_COT, 03_LIET_KE_VAT_LIEU, 04_TONG_HOP_VAT_LIEU - mỗi thẻ một
+   tờ A3 có khung tên riêng. PDF có đủ các tờ, mỗi tờ một trang. Nhờ anh soát: AutoCAD mở có báo lỗi gì không,
+   Publish cả bộ ra PDF có đúng khổ A3 không, ký hiệu bản vẽ từng tờ (ô "Ký hiệu bản vẽ" là số của tờ mặt bằng,
+   các tờ sau đánh số tiếp, danh mục mang số 00 - cách đánh số này là GIẢ ĐỊNH).
+3. NHẬP TỌA ĐỘ TỪ GOOGLE EARTH / GPS
+   a) Mở số liệu mẫu, bấm "Nhập tọa độ...", chọn samples\mau_toa_do.kml (10 điểm GIẢ, trùng tên 10 cột mẫu).
+   b) Chọn tỉnh Thái Nguyên (kinh tuyến trục 106°30'), múi 3°, "Gán theo tên cột", bấm OK.
+      Cột X, Y trong bảng được điền; ô "Hệ tọa độ" tự ghi; xuất lại bộ hồ sơ thì bảng kê cột có tọa độ.
+   c) Thử với file thật của anh: KML/KMZ vẽ trên Google Earth (mỗi điểm ghim một cột, hoặc một đường vẽ),
+      hoặc Excel/CSV có cột "Tên", "Vĩ độ", "Kinh độ".
+   d) Tích "Kéo cột để sửa vị trí" ở khung xem trước rồi nắm ký hiệu cột kéo đi: X, Y trong bảng đổi theo.
+   LƯU Ý: tọa độ Google Earth / GPS cầm tay chỉ chính xác cỡ vài mét, không thay cho số liệu khảo sát.
+   Kinh tuyến trục phải đúng với bản đồ địa chính nơi làm công trình. Nếu anh có một điểm đã biết cả kinh/vĩ độ
+   lẫn tọa độ VN-2000 (mốc khảo sát), nhập thử để so - đây là cách kiểm tra chắc nhất.
+   NGUỒN: 7 tham số tính chuyển theo Quyết định 05/2007/QĐ-BTNMT ngày 27/02/2007; kinh tuyến trục theo tỉnh
+   theo Phụ lục số 01 Thông tư 26/2024/TT-BTNMT (63 tỉnh cũ), đã so khớp với bảng 34 tỉnh sau sáp nhập tại
+   Thông tư 23/2025/TT-BNNMT (văn bản này giữ nguyên kinh tuyến trục đã dùng trước sáp nhập). Danh sách ghi
+   theo TÊN TỈNH CŨ vì một tỉnh mới có thể có 2-3 kinh tuyến trục. Bảng là của bản đồ địa chính; số liệu
+   khảo sát công trình có thể dùng kinh tuyến trục khác - luôn theo tài liệu được cấp.
+   CHƯA KIỂM: chưa so với một mốc khảo sát thật của anh; công thức đã so với phần mềm quốc tế (PROJ) và một
+   điểm thử đăng trên Tạp chí Khoa học Đo đạc và Bản đồ - sai khác dưới 1 mm.
 
 FILE ANH TỰ SỬA ĐƯỢC (bằng Excel, sửa xong mở lại phần mềm)
 - templates\cong_ty.xlsx  : tên đơn vị thiết kế, chức danh, họ tên trong khung tên (tên công ty đang để trống).
 - templates\cau_hinh.xlsx : ngưỡng kiểm tra (khoảng cột tối đa, góc lái...). Các giá trị đang là GIẢ ĐỊNH.
 - samples\mau_10_cot.xlsx : số liệu mẫu, dùng làm khuôn để nhập tuyến thật.
+- samples\mau_toa_do.kml  : 10 điểm GIẢ để thử nhập tọa độ.
 
 CHƯA CÓ TRONG BẢN NÀY
-- Nền bản đồ địa chính, mặt cắt dọc, trạm biến áp, tự chọn bản vẽ chi tiết, logo trong khung tên.
+- Nền bản đồ (địa chính, ảnh vệ tinh) dưới khung xem trước, mặt cắt dọc, căng dây, trạm biến áp,
+  tự chọn bản vẽ chi tiết, logo trong khung tên.
 - Đọc file DWG (hiện chỉ chạy được ở bản dành cho người lập trình).
 
 KHI GẶP LỖI

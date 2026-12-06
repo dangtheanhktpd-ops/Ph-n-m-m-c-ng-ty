@@ -99,6 +99,7 @@ THONG_TIN_EXCEL = [
     ("Giai đoạn", "giai_doan"),
     ("Tên bản vẽ", "ten_ban_ve"),
     ("Hạng mục", "hang_muc"),
+    ("Hệ tọa độ", "he_toa_do"),
 ]
 TUYEN_EXCEL = [("Tên tuyến", "ten"), ("Hướng đoạn đầu (độ)", "huong_dau")]
 

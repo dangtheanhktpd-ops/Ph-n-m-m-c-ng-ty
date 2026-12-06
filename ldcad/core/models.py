@@ -117,6 +117,7 @@ class ThongTin:
     giai_doan: str = ""           # vd "B.C.K.T.K.T", "T.K.B.V.T.C"
     ten_ban_ve: str = ""          # trống = phần mềm tự đặt
     hang_muc: str = ""            # vd "PHẦN ĐƯỜNG DÂY TRUNG ÁP"; trống = tự suy từ cấp điện áp
+    he_toa_do: str = ""           # ghi dưới bảng kê cột, vd "VN-2000, kinh tuyến trục 106°30', múi chiếu 3°"
 
 
 @dataclass

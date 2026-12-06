@@ -26,10 +26,13 @@ LAYER_KHAC = {
     "DZ_KHOANG_COT": (7, 0.18),
     "DZ_GHI_CHU_DAY": (7, 0.18),
     "KHUNG_TEN": (7, 0.18),
+    "BANG": (7, 0.18),                # bảng trên các tờ danh mục, bảng kê cột, bảng vật liệu
 }
 
 # (khổ giấy, máy in, bảng nét in) cho trang in A3 – Plot/Publish ra PDF trong AutoCAD
 TRANG_IN = ("ISO_full_bleed_A3", "DWG To PDF.pc3", "monochrome.ctb")
+
+TEN_LAYOUT_MAT_BANG = "A3_MAT_BANG"       # tên layout của bản vẽ mặt bằng một tờ
 
 TY_LE_CHUAN = [200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000]
 
@@ -100,10 +103,8 @@ def chon_ty_le(du_an: DuAn, qc: QuyCach | None = None):
     return int(math.ceil(c / 1000) * 1000), v_tot
 
 
-def ve_layout_a3(doc, du_an: DuAn, ty_le: int, bbox_tuyen, vung, qc: QuyCach, cong_ty: dict) -> None:
-    """Layout A3: khung, khung tên, ghi chú, viewport nhìn vào tuyến."""
-    doc.layouts.rename("Layout1", "A3_MAT_BANG")
-    lay = doc.layouts.get("A3_MAT_BANG")
+def dung_khung_giay(lay, qc: QuyCach) -> None:
+    """Trang in A3 + khung ngoài + khung trong của một layout (tờ nào cũng giống nhau)."""
     # Trang in sẵn: DWG To PDF, A3 tràn lề, tỷ lệ 1:1, in đen trắng theo độ dày nét
     lay.page_setup(size=qc.KHO, margins=(0, 0, 0, 0), units="mm", scale=(1, 1),
                    name=TRANG_IN[0], device=TRANG_IN[1])
@@ -117,6 +118,17 @@ def ve_layout_a3(doc, du_an: DuAn, ty_le: int, bbox_tuyen, vung, qc: QuyCach, co
     lay.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], close=True,
                        dxfattribs={"layer": "KHUNG_TEN", "lineweight": qc.LW_KHUNG})
 
+
+def ve_layout_a3(doc, du_an: DuAn, ty_le: int, bbox_tuyen, vung, qc: QuyCach, cong_ty: dict,
+                 lay=None, to=None) -> None:
+    """Layout A3: khung, khung tên, ghi chú, viewport nhìn vào tuyến.
+    lay/to: tờ mặt bằng của bộ hồ sơ; không truyền = bản vẽ một tờ, layout "A3_MAT_BANG"."""
+    if lay is None:
+        doc.layouts.rename("Layout1", TEN_LAYOUT_MAT_BANG)
+        lay = doc.layouts.get(TEN_LAYOUT_MAT_BANG)
+    dung_khung_giay(lay, qc)
+    x0, y0, x1, y1 = qc.vung_ve()
+
     # viewport phủ khung trong; tâm tuyến đặt vào giữa vùng dành cho tuyến
     k = ty_le / 1000.0
     vp_c = ((x0 + x1) / 2, (y0 + y1) / 2)
@@ -129,7 +141,7 @@ def ve_layout_a3(doc, du_an: DuAn, ty_le: int, bbox_tuyen, vung, qc: QuyCach, co
                           dxfattribs={"layer": "VIEWPORT"})
     vp.dxf.flags |= 16384        # khóa tỷ lệ viewport (Display Locked)
 
-    qc.ve_khung(doc, lay, du_an, ty_le, cong_ty)
+    qc.ve_khung(doc, lay, du_an, ty_le, cong_ty, to)
 
 
 LE_GIAY = 2.0            # khe hở giữa hình bao tuyến và mép vùng đặt tuyến (mm giấy)
@@ -172,15 +184,12 @@ def _vung_vua(bbox, ty_le: int, cac_vung):
     return next((v for v in cac_vung if w <= v[2] - v[0] and h <= v[3] - v[1]), None)
 
 
-def tao_ban_ve(du_an: DuAn, cong_ty: dict | None = None) -> tuple["ezdxf.document.Drawing", int]:
-    """Trả về (bản vẽ, tỷ lệ thực dùng). cong_ty: hồ sơ đơn vị thiết kế cho khung tên
-    (mặc định đọc templates/cong_ty.xlsx).
+def dung_mat_bang(du_an: DuAn, qc: QuyCach):
+    """Vẽ tuyến vào Model ở tỷ lệ vừa khổ A3. Trả về (bản vẽ, tỷ lệ, hình bao tuyến, vùng giấy đặt tuyến).
 
     Tỷ lệ: bắt đầu từ ước lượng theo vị trí cột, vẽ thử, đo hình bao THẬT (kể cả nhãn cột và
     ghi chú dây); chưa vừa vùng đặt tuyến thì tăng lên tỷ lệ chuẩn kế tiếp và vẽ lại – để không
     có chữ nào nằm đè khung tên, ô ghi chú hay tràn ra ngoài khung."""
-    qc = lay_quy_cach(du_an.thong_tin.quy_cach)
-    cong_ty = doc_cong_ty() if cong_ty is None else cong_ty
     cac_vung = qc.cac_vung_tuyen(du_an)
     ty_le, vung = chon_ty_le(du_an, qc)
     for _ in range(len(TY_LE_CHUAN) + 2):
@@ -193,7 +202,16 @@ def tao_ban_ve(du_an: DuAn, cong_ty: dict | None = None) -> tuple["ezdxf.documen
             break
         lon_hon = [t for t in TY_LE_CHUAN if t > ty_le]
         ty_le = lon_hon[0] if lon_hon else ty_le * 2
-    ve_layout_a3(doc, du_an, ty_le, bbox or (0, 0, 1, 1), vung, qc, cong_ty)
+    return doc, ty_le, bbox or (0, 0, 1, 1), vung
+
+
+def tao_ban_ve(du_an: DuAn, cong_ty: dict | None = None) -> tuple["ezdxf.document.Drawing", int]:
+    """Bản vẽ mặt bằng một tờ. Trả về (bản vẽ, tỷ lệ thực dùng). cong_ty: hồ sơ đơn vị thiết kế
+    cho khung tên (mặc định đọc templates/cong_ty.xlsx)."""
+    qc = lay_quy_cach(du_an.thong_tin.quy_cach)
+    cong_ty = doc_cong_ty() if cong_ty is None else cong_ty
+    doc, ty_le, bbox, vung = dung_mat_bang(du_an, qc)
+    ve_layout_a3(doc, du_an, ty_le, bbox, vung, qc, cong_ty)
     return doc, ty_le
 
 
@@ -232,8 +250,34 @@ def _bu_net_dut_xem_truoc(doc, lay) -> None:
             e.dxf.ltscale = e.dxf.get("ltscale", 1.0) / k
 
 
-def _ve_trang_a3(path_dxf: str | Path, path_out: str | Path, dpi: int) -> Path:
-    """Dựng layout A3 ra file ảnh/PDF đúng khổ 420×297 mm.
+def cac_to_giay(doc) -> list:
+    """Các layout giấy CÓ NỘI DUNG, theo thứ tự thẻ (bỏ layout trống do chương trình CAD tự tạo)."""
+    kq = []
+    for ten in doc.layouts.names_in_taborder():
+        lay = doc.layouts.get(ten)
+        if ten != "Model" and any(not (e.dxftype() == "VIEWPORT" and e.dxf.get("id", 0) == 1) for e in lay):
+            kq.append(lay)
+    return kq
+
+
+def _mo_de_dung(path_dxf: str | Path, ten_layout: str | None = None):
+    """Đọc DXF, chuẩn bị phông và nét đứt cho việc dựng ảnh. Trả về (bản vẽ, các layout cần dựng).
+    Không có layout giấy nào có nội dung thì dựng Model."""
+    doc = ezdxf.readfile(path_dxf)
+    _chuan_bi_phong_xem_truoc()
+    cac_to = cac_to_giay(doc)
+    co_cua_so = next((lay for lay in cac_to if any(v.dxf.get("id", 0) != 1 for v in lay.query("VIEWPORT"))), None)
+    if co_cua_so is not None:
+        _bu_net_dut_xem_truoc(doc, co_cua_so)             # chỉ một lần cho cả bản vẽ
+    if ten_layout is not None:
+        cac_to = [lay for lay in cac_to if lay.name == ten_layout]
+        if not cac_to:
+            raise ValueError(f"Bản vẽ không có layout '{ten_layout}'")
+    return doc, cac_to or [doc.modelspace()]
+
+
+def _dung_hinh(doc, lay):
+    """Dựng một layout thành hình matplotlib đúng khổ 420×297 mm.
     Khớp bản in AutoCAD: phông cùng kích thước Arial/Times, nét đứt đúng mm giấy."""
     import matplotlib
     matplotlib.use("Agg")
@@ -243,11 +287,6 @@ def _ve_trang_a3(path_dxf: str | Path, path_out: str | Path, dpi: int) -> Path:
                                              LineweightPolicy)
     from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
 
-    doc = ezdxf.readfile(path_dxf)
-    lay = doc.paperspace("A3_MAT_BANG") if "A3_MAT_BANG" in doc.layout_names() else doc.modelspace()
-    _chuan_bi_phong_xem_truoc()
-    if lay.name != "Model":
-        _bu_net_dut_xem_truoc(doc, lay)
     W, H = KHO_A3
     fig = plt.figure(figsize=(W / 25.4, H / 25.4))
     ax = fig.add_axes([0, 0, 1, 1])
@@ -258,16 +297,44 @@ def _ve_trang_a3(path_dxf: str | Path, path_out: str | Path, dpi: int) -> Path:
         ax.set_xlim(0, W)
         ax.set_ylim(0, H)
     fig.set_size_inches(W / 25.4, H / 25.4)     # backend có thể đổi cỡ hình – trả về đúng A3
-    fig.savefig(path_out, dpi=dpi)
+    return fig
+
+
+def xuat_png(path_dxf: str | Path, path_png: str | Path, dpi: int = 200, layout: str | None = None) -> Path:
+    """Ảnh xem trước / gửi duyệt (A3, mặc định 200 dpi ≈ 3300×2340 điểm ảnh).
+    layout: tên tờ cần dựng; không chỉ định = tờ đầu tiên."""
+    import matplotlib.pyplot as plt
+    doc, cac_to = _mo_de_dung(path_dxf, layout)
+    fig = _dung_hinh(doc, cac_to[0])
+    fig.savefig(path_png, dpi=dpi)
     plt.close(fig)
-    return Path(path_out)
+    return Path(path_png)
 
 
-def xuat_png(path_dxf: str | Path, path_png: str | Path, dpi: int = 200) -> Path:
-    """Ảnh xem trước / gửi duyệt (A3, mặc định 200 dpi ≈ 3300×2340 điểm ảnh)."""
-    return _ve_trang_a3(path_dxf, path_png, dpi)
+def xuat_png_tung_to(path_dxf: str | Path, thu_muc: str | Path, dpi: int = 200) -> list[Path]:
+    """Mỗi tờ của bộ hồ sơ một ảnh PNG, đặt tên theo layout."""
+    import matplotlib.pyplot as plt
+    doc, cac_to = _mo_de_dung(path_dxf)
+    thu_muc = Path(thu_muc)
+    thu_muc.mkdir(parents=True, exist_ok=True)
+    kq = []
+    for lay in cac_to:
+        fig = _dung_hinh(doc, lay)
+        kq.append(thu_muc / f"{Path(path_dxf).stem}_{lay.name}.png")
+        fig.savefig(kq[-1], dpi=dpi)
+        plt.close(fig)
+    return kq
 
 
 def xuat_pdf(path_dxf: str | Path, path_pdf: str | Path) -> Path:
-    """PDF vector khổ A3 ngang, in 1:1 ra giấy A3 đúng kích thước chữ và nét."""
-    return _ve_trang_a3(path_dxf, path_pdf, 300)
+    """PDF vector khổ A3 ngang, in 1:1 ra giấy A3 đúng kích thước chữ và nét.
+    Bản vẽ nhiều tờ (bộ hồ sơ) -> một file PDF nhiều trang, mỗi tờ một trang, theo thứ tự thẻ."""
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+    doc, cac_to = _mo_de_dung(path_dxf)
+    with PdfPages(path_pdf) as pdf:
+        for lay in cac_to:
+            fig = _dung_hinh(doc, lay)
+            pdf.savefig(fig, dpi=300)
+            plt.close(fig)
+    return Path(path_pdf)

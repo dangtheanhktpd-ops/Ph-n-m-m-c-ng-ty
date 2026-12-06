@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Tuyến mẫu – số liệu giả để chạy thử LĐ-CAD</name>
+    <Placemark><name>1</name><Point><coordinates>105.84419996,21.59359996,0</coordinates></Point></Placemark>
+    <Placemark><name>2</name><Point><coordinates>105.84510278,21.59375251,0</coordinates></Point></Placemark>
+    <Placemark><name>3</name><Point><coordinates>105.84605313,21.59391308,0</coordinates></Point></Placemark>
+    <Placemark><name>4</name><Point><coordinates>105.84705668,21.59404901,0</coordinates></Point></Placemark>
+    <Placemark><name>5</name><Point><coordinates>105.84791686,21.59416551,0</coordinates></Point></Placemark>
+    <Placemark><name>5/1</name><Point><coordinates>105.84890347,21.59379720,0</coordinates></Point></Placemark>
+    <Placemark><name>7</name><Point><coordinates>105.85011430,21.59334517,0</coordinates></Point></Placemark>
+    <Placemark><name>8</name><Point><coordinates>105.85101120,21.59301032,0</coordinates></Point></Placemark>
+    <Placemark><name>9</name><Point><coordinates>105.85192718,21.59305880,0</coordinates></Point></Placemark>
+    <Placemark><name>10</name><Point><coordinates>105.85274673,21.59310217,0</coordinates></Point></Placemark>
+  </Document>
+</kml>

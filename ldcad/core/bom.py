@@ -258,13 +258,11 @@ def _trang_in_a3(ws, hang_lap: str) -> None:
     ws.oddFooter.center.text = "Trang &P/&N"
 
 
-def _ghi_liet_ke(ws, du_an: DuAn) -> None:
-    cau_truc = cau_truc_cot(du_an)
+def _ghi_dau_bang(ws, tieu_de: str, cau_truc) -> list[str]:
+    """Tiêu đề bảng (hàng 1) + tiêu đề cột hai tầng (hàng 2–3). Trả về danh sách khóa theo cột."""
     khoa = [k for _, con in cau_truc for _, k, _ in con]
     n = len(khoa)
-    nhom = nhom_dien_ap(du_an.thong_tin.cap_dien_ap)
-    ws.cell(1, 1, f"LIỆT KÊ VẬT LIỆU TỪNG VỊ TRÍ CỘT ĐƯỜNG DÂY {nhom}".rstrip()
-                  + (f" – {du_an.thong_tin.ten_cong_trinh}" if du_an.thong_tin.ten_cong_trinh else ""))
+    ws.cell(1, 1, tieu_de)
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n)
     ws.cell(1, 1).font = Font(name=_PHONG, size=13, bold=True)
     ws.cell(1, 1).alignment = Alignment(horizontal="center", vertical="center")
@@ -272,9 +270,9 @@ def _ghi_liet_ke(ws, du_an: DuAn) -> None:
 
     giua = Alignment(horizontal="center", vertical="center", wrap_text=True)
     col = 1
-    for tieu_de, con in cau_truc:                    # tiêu đề 2 tầng (hàng 2–3)
+    for nhom, con in cau_truc:                       # tiêu đề 2 tầng (hàng 2–3)
         co_con = any(t for t, _, _ in con)
-        ws.cell(2, col, tieu_de)
+        ws.cell(2, col, nhom)
         if co_con:
             ws.merge_cells(start_row=2, start_column=col, end_row=2, end_column=col + len(con) - 1)
             for j, (t, _, _) in enumerate(con):
@@ -294,6 +292,22 @@ def _ghi_liet_ke(ws, du_an: DuAn) -> None:
             o.font = Font(name=_PHONG, size=11)
             o.alignment = giua
             o.border = _KHUNG
+    return khoa
+
+
+def tieu_de_liet_ke(du_an: DuAn) -> str:
+    nhom = nhom_dien_ap(du_an.thong_tin.cap_dien_ap)
+    return f"LIỆT KÊ VẬT LIỆU TỪNG VỊ TRÍ CỘT ĐƯỜNG DÂY {nhom}".rstrip()
+
+
+def _them_cong_trinh(tieu_de: str, du_an: DuAn) -> str:
+    ct = du_an.thong_tin.ten_cong_trinh
+    return f"{tieu_de} – {ct}" if ct else tieu_de
+
+
+def _ghi_liet_ke(ws, du_an: DuAn) -> None:
+    khoa = _ghi_dau_bang(ws, _them_cong_trinh(tieu_de_liet_ke(du_an), du_an), cau_truc_cot(du_an))
+    n = len(khoa)
 
     r = 4
     for stt, tuyen in enumerate(du_an.tuyen, start=1):
@@ -319,9 +333,25 @@ def _ghi_liet_ke(ws, du_an: DuAn) -> None:
     _trang_in_a3(ws, "2:3")
 
 
+TIEU_DE_TONG_HOP = "TỔNG HỢP KHỐI LƯỢNG VẬT LIỆU (SƠ BỘ)"
+
+
+def ghi_chu_tong_hop(cfg: dict[str, float]) -> list[str]:
+    """Ghi chú dưới bảng tổng hợp (dùng chung cho bảng Excel và tờ bảng trong bộ hồ sơ)."""
+    return [
+        "Ghi chú:",
+        "- Số đứng liền trước mã in hoa là số lượng (2KH4x120 = 2 bộ KH4x120; 2LT10 = cột đôi, tính 2 cột); "
+        "nhiều mã nối bằng dấu +. Số đi liền đơn vị (35KV-...) hoặc mã 1 chữ (12B) được giữ nguyên là mã.",
+        f"- Dây dẫn xây dựng mới = chiều dài khoảng cột × số mạch × hệ số dây {cfg['he_so_day']:g} "
+        "(giả định – cần xác minh); dây đơn và cáp 1 lõi (1x240) nhân thêm số pha, "
+        "cáp nhiều lõi (4x120, 3x95+1x50) tính theo mét cáp.",
+        "- Dây thu hồi tính theo chiều dài khoảng cột, không nhân hệ số dây. Dây hiện có giữ nguyên không tính.",
+        "- Bảng sơ bộ để đối chiếu; kỹ sư soát lại trước khi đưa vào dự toán.",
+    ]
+
+
 def _ghi_tong_hop(ws, du_an: DuAn, cfg: dict[str, float]) -> None:
-    ws.append(["TỔNG HỢP KHỐI LƯỢNG VẬT LIỆU (SƠ BỘ)"
-               + (f" – {du_an.thong_tin.ten_cong_trinh}" if du_an.thong_tin.ten_cong_trinh else "")])
+    ws.append([_them_cong_trinh(TIEU_DE_TONG_HOP, du_an)])
     ws.append(["STT", "Nhóm", "Mã vật tư", "Đơn vị", "Số lượng"])
     for i, (nhom, ten, dv, sl) in enumerate(lap_bang_vat_tu(du_an, cfg), start=1):
         ws.append([i, nhom, ten, dv, sl])
@@ -333,16 +363,7 @@ def _ghi_tong_hop(ws, du_an: DuAn, cfg: dict[str, float]) -> None:
             o.font = Font(name=_PHONG, size=11, bold=o.row == 2)
             o.border = _KHUNG
     ws["A1"].font = Font(name=_PHONG, size=13, bold=True)
-    ghi_chu = [
-        "Ghi chú:",
-        "- Số đứng liền trước mã in hoa là số lượng (2KH4x120 = 2 bộ KH4x120; 2LT10 = cột đôi, tính 2 cột); "
-        "nhiều mã nối bằng dấu +. Số đi liền đơn vị (35KV-...) hoặc mã 1 chữ (12B) được giữ nguyên là mã.",
-        f"- Dây dẫn xây dựng mới = chiều dài khoảng cột × số mạch × hệ số dây {cfg['he_so_day']:g} "
-        "(giả định – cần xác minh); dây đơn và cáp 1 lõi (1x240) nhân thêm số pha, "
-        "cáp nhiều lõi (4x120, 3x95+1x50) tính theo mét cáp.",
-        "- Dây thu hồi tính theo chiều dài khoảng cột, không nhân hệ số dây. Dây hiện có giữ nguyên không tính.",
-        "- Bảng sơ bộ để đối chiếu; kỹ sư soát lại trước khi đưa vào dự toán.",
-    ]
+    ghi_chu = ghi_chu_tong_hop(cfg)
     for i, dong in enumerate(ghi_chu):               # ghi chú gộp ngang bảng, tự xuống dòng
         r = cuoi + 2 + i
         o = ws.cell(r, 1, dong)
@@ -367,12 +388,16 @@ def _ghi_tong_hop(ws, du_an: DuAn, cfg: dict[str, float]) -> None:
 
 
 def ghi_bang_vat_lieu(du_an: DuAn, cfg: dict[str, float], path: str | Path) -> Path:
-    """Ghi file Excel 2 sheet: liệt kê từng vị trí cột (A3 ngang) + tổng hợp khối lượng."""
+    """Ghi file Excel 3 sheet: liệt kê vật liệu từng vị trí cột (A3 ngang) + tổng hợp khối lượng
+    + bảng kê cột (tọa độ, góc lái, khoảng cột, loại cột, móng, xà)."""
+    from .bang_ke import ghi_sheet_bang_ke           # nạp muộn: bang_ke dùng lại kiểu trình bày ở đây
+
     wb = Workbook()
     ws = wb.active
     ws.title = "LietKeTungCot"
     _ghi_liet_ke(ws, du_an)
     _ghi_tong_hop(wb.create_sheet("TongHop"), du_an, cfg)
+    ghi_sheet_bang_ke(wb.create_sheet("BangKeCot"), du_an)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return Path(path)

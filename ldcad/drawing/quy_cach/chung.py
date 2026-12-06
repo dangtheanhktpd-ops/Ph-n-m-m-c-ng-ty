@@ -16,6 +16,7 @@ Tiêu chuẩn tham chiếu (tra 28/11/2026, CHƯA xác minh hiệu lực hiện 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from ezdxf.enums import TextEntityAlignment as CL
 
@@ -34,6 +35,18 @@ KHO_A3 = (420.0, 297.0)
 # Còn lại (LT = ly tâm) -> tròn.  [cần xác minh quy ước ký hiệu cột vuông]
 TIEN_TO_COT_VUONG = ("H", "T")
 BULGE_90 = math.tan(math.pi / 8)       # cung 1/4 đường tròn cho góc bo
+
+
+@dataclass
+class To:
+    """Một tờ của bộ hồ sơ bản vẽ = một layout trong file DXF.
+    Khung tên của tờ lấy tên bản vẽ, ký hiệu, tỷ lệ ở đây thay cho số liệu chung của dự án."""
+    layout: str                  # tên layout (thẻ) trong DXF
+    ten: str                     # tên bản vẽ: ghi ở khung tên và ở danh mục bản vẽ
+    ky_hieu: str = ""            # ký hiệu / số bản vẽ
+    ty_le: str = ""              # vd "1/2000"; tờ bảng để trống
+    chu_giai: bool = False       # tờ mặt bằng: có ô ghi chú ký hiệu
+    ghi_chu: str = ""            # cột "Ghi chú" trong danh mục bản vẽ
 
 
 def tao_kieu_chu(doc) -> None:
@@ -195,8 +208,18 @@ class QuyCach:
         """Các vùng giấy đặt được tuyến mà không đè khung tên / ghi chú."""
         raise NotImplementedError
 
-    def ve_khung(self, doc, lay, du_an, ty_le: int, cong_ty: dict) -> None:
-        """Chèn khung tên + ghi chú vào layout."""
+    def vung_bang(self):
+        """Vùng giấy đặt bảng (tờ danh mục, bảng kê cột, bảng vật liệu): phía trên khung tên."""
+        x0, y0, x1, y1 = self.vung_ve()
+        return x0 + 5, y0 + self.CAO_KT + 5, x1 - 5, y1 - 5
+
+    def ten_mat_bang(self, du_an) -> str:
+        """Tên bản vẽ mặt bằng khi người dùng không tự đặt."""
+        raise NotImplementedError
+
+    def ve_khung(self, doc, lay, du_an, ty_le: int, cong_ty: dict, to: To | None = None) -> None:
+        """Chèn khung tên + ghi chú vào layout. to: tờ của bộ hồ sơ (tên, ký hiệu, tỷ lệ riêng);
+        không truyền = bản vẽ mặt bằng một tờ như trước."""
         raise NotImplementedError
 
     # ---- tuyến ----

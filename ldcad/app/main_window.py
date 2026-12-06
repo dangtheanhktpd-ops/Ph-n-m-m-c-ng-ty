@@ -9,13 +9,14 @@ import math
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGraphicsScene, QGraphicsView,
-    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
-    QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter, QStyledItemDelegate, QTableWidget,
-    QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+    QGraphicsScene, QGraphicsView, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QRadioButton, QScrollArea, QSpinBox,
+    QSplitter, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 from ..core.bom import canh_bao_vat_lieu, ghi_bang_vat_lieu
@@ -24,11 +25,16 @@ from ..core.config import doc_cau_hinh, doc_cong_ty
 from ..core.excel_io import (COT_EXCEL, COT_VAT_TU, SO_HOC, LoiNhapLieu, chuan_hoa, doc_excel, doc_so,
                               ghi_excel)
 from ..core.models import CHUC_NANG, TRANG_THAI_COT, TRANG_THAI_DAY, Cot, DuAn, ThongTin, Tuyen
+from ..core.toa_do import (CACH_GAN, KINH_TUYEN_TRUC, doc_diem, doc_goc, doi_sang_vn2000, gan_toa_do,
+                           ghi_do_phut, goi_y_cach_gan, mo_ta_he_toa_do)
+from ..drawing.ho_so import xuat_ho_so
 from ..drawing.quy_cach import DANH_SACH, MAC_DINH, lay_quy_cach
 from ..drawing.plan import xuat_dxf, xuat_pdf
 
 COT_CHUC_NANG = [a for _, a, _ in COT_EXCEL].index("chuc_nang")
 COT_GOC = [a for _, a, _ in COT_EXCEL].index("goc_lai")
+COT_X = [a for _, a, _ in COT_EXCEL].index("x")
+COT_Y = [a for _, a, _ in COT_EXCEL].index("y")
 
 
 def dinh_dang_so(v: float) -> str:
@@ -56,7 +62,11 @@ class DanhSachDelegate(QStyledItemDelegate):
 
 
 class XemTruoc(QGraphicsView):
-    """Vẽ nhanh tuyến từ mô hình (không qua DXF) để cập nhật tức thì."""
+    """Vẽ nhanh tuyến từ mô hình (không qua DXF) để cập nhật tức thì.
+    Bật 'kéo cột' thì nắm ký hiệu cột kéo sang vị trí mới (chỉ khi mọi cột đã có tọa độ X, Y)."""
+
+    da_keo = Signal(int, float, float)       # chỉ số cột, X Bắc mới, Y Đông mới (m)
+    BAN_KINH_BAT = 14                        # điểm ảnh: bấm gần ký hiệu cột trong khoảng này là nắm được cột
 
     def __init__(self):
         super().__init__()
@@ -65,6 +75,56 @@ class XemTruoc(QGraphicsView):
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setBackgroundBrush(QColor("white"))
         self._tu_khop = True
+        self.cho_keo = False
+        self._tuyen: Tuyen | None = None
+        self._tham_so_ve = (-1, frozenset(), "")
+        self._dang_keo = -1
+
+    # ---- kéo cột ----
+    def cot_gan(self, vi_tri_xem) -> int:
+        """Chỉ số cột có ký hiệu gần điểm bấm nhất (tọa độ điểm ảnh của khung xem); -1 nếu không gần cột nào."""
+        if self._tuyen is None or not self._tuyen.dung_xy():
+            return -1
+        gan, kc_gan = -1, float(self.BAN_KINH_BAT)
+        for i, (x, y) in enumerate(self._tuyen.toa_do()):
+            q = self.mapFromScene(QPointF(x, -y))
+            kc = math.hypot(q.x() - vi_tri_xem.x(), q.y() - vi_tri_xem.y())
+            if kc <= kc_gan:
+                gan, kc_gan = i, kc
+        return gan
+
+    def _dat_cot(self, i: int, vi_tri_xem) -> tuple[float, float]:
+        """Đặt cột i tới điểm bấm và vẽ lại. Trả về (X Bắc, Y Đông) mới, làm tròn tới cm."""
+        p = self.mapToScene(vi_tri_xem)
+        x_bac, y_dong = round(-p.y(), 2), round(p.x(), 2)
+        self._tuyen.cot[i].x, self._tuyen.cot[i].y = x_bac, y_dong
+        khop, self._tu_khop = self._tu_khop, False        # đang kéo thì không tự co giãn khung nhìn
+        self.ve(self._tuyen, i, self._tham_so_ve[1], self._tham_so_ve[2])
+        self._tu_khop = khop
+        return x_bac, y_dong
+
+    def mousePressEvent(self, e):
+        if self.cho_keo and e.button() == Qt.LeftButton:
+            i = self.cot_gan(e.position().toPoint())
+            if i >= 0:
+                self._dang_keo = i
+                self.setCursor(Qt.ClosedHandCursor)
+                return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._dang_keo >= 0:
+            self._dat_cot(self._dang_keo, e.position().toPoint())
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._dang_keo >= 0:
+            i, self._dang_keo = self._dang_keo, -1
+            self.unsetCursor()
+            self.da_keo.emit(i, *self._dat_cot(i, e.position().toPoint()))
+            return
+        super().mouseReleaseEvent(e)
 
     def wheelEvent(self, e):
         f = 1.2 if e.angleDelta().y() > 0 else 1 / 1.2
@@ -73,6 +133,7 @@ class XemTruoc(QGraphicsView):
 
     def ve(self, tuyen: Tuyen, chon: int = -1, loi_cot: set[str] = frozenset(), quy_cach: str = ""):
         qc = lay_quy_cach(quy_cach if quy_cach in DANH_SACH else MAC_DINH)
+        self._tuyen, self._tham_so_ve = tuyen, (chon, loi_cot, quy_cach)
         sc = self.scene()
         sc.clear()
         if len(tuyen.cot) < 1:
@@ -136,6 +197,74 @@ class XemTruoc(QGraphicsView):
             self.khop()
 
 
+class HopNhapToaDo(QDialog):
+    """Hỏi kinh tuyến trục, múi chiếu và cách đưa các điểm vừa đọc vào tuyến."""
+
+    def __init__(self, parent, ten_file: str, mo_ta: str, cach_goi_y: str, tinh_goi_y: str = ""):
+        super().__init__(parent)
+        self.setWindowTitle("Nhập tọa độ – đổi sang VN-2000")
+        lo = QVBoxLayout(self)
+        lo.addWidget(QLabel(f"<b>{ten_file}</b>: {mo_ta} (kinh độ, vĩ độ WGS-84)"))
+        form = QFormLayout()
+        self.o_tinh = QComboBox()
+        self.o_tinh.addItem("(tự nhập kinh tuyến trục)", None)
+        for tinh, kt in KINH_TUYEN_TRUC.items():
+            self.o_tinh.addItem(f"{tinh} – {ghi_do_phut(kt)}", kt)
+        self.o_kinh_tuyen = QLineEdit()
+        self.o_kinh_tuyen.setPlaceholderText("vd 106°30' hoặc 106.5")
+        self.o_tinh.currentIndexChanged.connect(self._chon_tinh)
+        self.o_mui = QComboBox()
+        self.o_mui.addItem("3° (k0 = 0,9999) – bản đồ địa chính, khảo sát công trình", 3)
+        self.o_mui.addItem("6° (k0 = 0,9996)", 6)
+        form.addRow("Tỉnh (tên trước 01/7/2025)", self.o_tinh)
+        form.addRow("Kinh tuyến trục", self.o_kinh_tuyen)
+        form.addRow("Múi chiếu", self.o_mui)
+        lo.addLayout(form)
+        lo.addWidget(QLabel("Kinh tuyến trục phải đúng với hệ tọa độ của bản đồ địa chính / số liệu khảo sát "
+                            "nơi làm công trình.\nDanh sách là kinh tuyến trục bản đồ địa chính theo tỉnh cũ "
+                            "(sau sáp nhập mỗi vùng vẫn giữ kinh tuyến trục cũ) – nguồn ghi trong hướng dẫn."))
+        nhom = QGroupBox("Đưa vào tuyến")
+        ln = QVBoxLayout(nhom)
+        self.nut_cach: dict[str, QRadioButton] = {}
+        for ma, nhan in CACH_GAN.items():
+            b = QRadioButton(nhan + ("  (gợi ý)" if ma == cach_goi_y else ""))
+            b.setChecked(ma == cach_goi_y)
+            self.nut_cach[ma] = b
+            ln.addWidget(b)
+        lo.addWidget(nhom)
+        nut = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        nut.accepted.connect(self._dong_y)
+        nut.rejected.connect(self.reject)
+        lo.addWidget(nut)
+        i = next((j for j in range(self.o_tinh.count()) if self.o_tinh.itemText(j).startswith(tinh_goi_y + " –")), 0)
+        self.o_tinh.setCurrentIndex(i if tinh_goi_y else 0)
+
+    def _chon_tinh(self, _i):
+        kt = self.o_tinh.currentData()
+        if kt is not None:
+            self.o_kinh_tuyen.setText(ghi_do_phut(kt))
+
+    def kinh_tuyen_truc(self) -> float | None:
+        try:
+            return doc_goc(self.o_kinh_tuyen.text(), "Kinh tuyến trục")
+        except LoiNhapLieu:
+            return None
+
+    def mui(self) -> int:
+        return self.o_mui.currentData()
+
+    def cach(self) -> str:
+        return next(ma for ma, b in self.nut_cach.items() if b.isChecked())
+
+    def _dong_y(self):
+        kt = self.kinh_tuyen_truc()
+        if kt is None or not 100 <= kt <= 120:
+            QMessageBox.warning(self, "Thiếu kinh tuyến trục", "Chọn tỉnh hoặc nhập kinh tuyến trục "
+                                "(vd 106°30' hoặc 106.5), trong khoảng 100° – 120°.")
+            return
+        self.accept()
+
+
 class CuaSoChinh(QMainWindow):
     def __init__(self, file_excel: str | None = None):
         super().__init__()
@@ -170,7 +299,8 @@ class CuaSoChinh(QMainWindow):
                            ("Cấp điện áp", "cap_dien_ap"), ("Dây dẫn", "day_dan"),
                            ("Đơn vị cấp trên", "don_vi_cap_tren"), ("Đơn vị TK", "don_vi_thiet_ke"),
                            ("Thời gian / năm", "thoi_gian"), ("Ký hiệu bản vẽ", "so_ban_ve"),
-                           ("Giai đoạn", "giai_doan"), ("Tên bản vẽ", "ten_ban_ve")):
+                           ("Giai đoạn", "giai_doan"), ("Tên bản vẽ", "ten_ban_ve"),
+                           ("Hệ tọa độ", "he_toa_do")):
             o = QLineEdit()
             o.textEdited.connect(self._hen_cap_nhat)
             self.o_tt[attr] = o
@@ -197,6 +327,10 @@ class CuaSoChinh(QMainWindow):
         self.o_tt["don_vi_thiet_ke"].setPlaceholderText(ct.get("ten_cong_ty", ""))
         self.o_tt["don_vi_cap_tren"].setPlaceholderText(ct.get("don_vi_cap_tren", ""))
         self.o_tt["ten_ban_ve"].setPlaceholderText("(tự đặt)")
+        self.o_tt["he_toa_do"].setPlaceholderText("vd VN-2000, kinh tuyến trục 106°30', múi chiếu 3°")
+        self.o_tt["he_toa_do"].setToolTip("Ghi dưới bảng kê cột khi các cột có tọa độ X, Y")
+        self.o_tt["so_ban_ve"].setToolTip("Ký hiệu của tờ mặt bằng. Bộ hồ sơ đánh số các tờ tiếp theo từ số này "
+                                          "(…-01, -02, …); tờ danh mục mang số 00")
 
         khung_cay = QWidget()
         lc = QVBoxLayout(khung_cay)
@@ -230,6 +364,10 @@ class CuaSoChinh(QMainWindow):
             self.bang.setItemDelegateForColumn(thuoc_tinh.index(attr), DanhSachDelegate(ds, md, self.bang))
         self.bang.itemChanged.connect(self._hen_cap_nhat)
         self.bang.currentCellChanged.connect(lambda r, *_: self._ve(self._chi_so_cot(r)))
+        nut_toa_do = QPushButton("Nhập tọa độ…")
+        nut_toa_do.setToolTip("Đọc vị trí cột từ Google Earth (KML, KMZ) hoặc bảng kinh độ – vĩ độ (Excel, CSV), "
+                              "đổi sang tọa độ VN-2000")
+        nut_toa_do.clicked.connect(self.hoi_nhap_toa_do)
         nut_them = QPushButton("+ Thêm cột")
         nut_them.clicked.connect(self.them_cot)
         nut_xoa = QPushButton("– Xóa cột")
@@ -245,6 +383,7 @@ class CuaSoChinh(QMainWindow):
         self.o_hien_vat_tu.setChecked(True)
         self.o_hien_vat_tu.toggled.connect(self._an_hien_vat_tu)
         hb.addWidget(self.o_hien_vat_tu)
+        hb.addWidget(nut_toa_do)
         hb.addWidget(nut_them)
         hb.addWidget(nut_xoa)
         lg.addLayout(hb)
@@ -252,13 +391,19 @@ class CuaSoChinh(QMainWindow):
 
         # phải: xem trước
         self.xem = XemTruoc()
+        self.xem.da_keo.connect(self._cot_da_keo)
         nut_khop = QPushButton("Vừa màn hình")
         nut_khop.clicked.connect(self.xem.khop)
+        self.o_keo_cot = QCheckBox("Kéo cột để sửa vị trí")
+        self.o_keo_cot.setToolTip("Bật rồi nắm ký hiệu cột kéo tới vị trí mới: X, Y của cột trong bảng đổi theo.\n"
+                                  "Chỉ dùng được khi mọi cột đã có tọa độ X, Y.")
+        self.o_keo_cot.toggled.connect(self._bat_keo_cot)
         phai = QWidget()
         lp = QVBoxLayout(phai)
         hp = QHBoxLayout()
         hp.addWidget(QLabel("<b>Xem trước mặt bằng</b>"))
         hp.addStretch()
+        hp.addWidget(self.o_keo_cot)
         hp.addWidget(nut_khop)
         lp.addLayout(hp)
         lp.addWidget(self.xem)
@@ -274,10 +419,18 @@ class CuaSoChinh(QMainWindow):
         self.ds_canh_bao.itemClicked.connect(self._chon_canh_bao)
         self.nhan_tong = QLabel()
         nut = {}
-        for ten, ham in (("Kiểm tra", self.cap_nhat), ("Xuất DXF", self.xuat_dxf), ("Xuất PDF", self.xuat_pdf),
-                         ("Xuất bảng vật liệu", self.xuat_vat_tu)):
+        for ten, ham, goi_y in (
+                ("Kiểm tra", self.cap_nhat, ""),
+                ("Xuất bộ hồ sơ (DXF + PDF)", self.xuat_ho_so,
+                 "Một file DXF gồm mọi tờ, mỗi tờ một layout: danh mục bản vẽ, mặt bằng, bảng kê cột, "
+                 "bảng vật liệu – kèm một file PDF nhiều trang"),
+                ("Xuất DXF mặt bằng", self.xuat_dxf, "Chỉ tờ mặt bằng tuyến"),
+                ("Xuất PDF mặt bằng", self.xuat_pdf, "Chỉ tờ mặt bằng tuyến, khổ A3"),
+                ("Xuất bảng Excel", self.xuat_vat_tu,
+                 "Liệt kê vật liệu từng vị trí cột, tổng hợp khối lượng, bảng kê cột")):
             b = QPushButton(ten)
             b.setMinimumHeight(34)
+            b.setToolTip(goi_y)
             b.clicked.connect(ham)
             nut[ten] = b
         cot_nut = QVBoxLayout()
@@ -309,8 +462,10 @@ class CuaSoChinh(QMainWindow):
         for ten, phim, ham in (("Mở Excel…", "Ctrl+O", self.hoi_mo_file),
                                ("Lưu Excel", "Ctrl+S", self.luu),
                                ("Lưu Excel thành…", "Ctrl+Shift+S", self.luu_thanh),
-                               ("Xuất DXF…", "Ctrl+E", self.xuat_dxf),
-                               ("Xuất bảng vật liệu…", "", self.xuat_vat_tu)):
+                               ("Nhập tọa độ (KML, KMZ, Excel, CSV)…", "Ctrl+I", self.hoi_nhap_toa_do),
+                               ("Xuất bộ hồ sơ (DXF + PDF)…", "Ctrl+H", self.xuat_ho_so),
+                               ("Xuất DXF mặt bằng…", "Ctrl+E", self.xuat_dxf),
+                               ("Xuất bảng Excel (vật liệu, kê cột)…", "", self.xuat_vat_tu)):
             a = QAction(ten, self)
             if phim:
                 a.setShortcut(phim)
@@ -493,6 +648,64 @@ class CuaSoChinh(QMainWindow):
             self.bang.removeRow(r)
             self.cap_nhat()
 
+    # ---------- tọa độ ----------
+    def hoi_nhap_toa_do(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Nhập tọa độ cột", "",
+                                           "Tọa độ (*.kml *.kmz *.xlsx *.csv);;Google Earth (*.kml *.kmz);;"
+                                           "Bảng kinh độ – vĩ độ (*.xlsx *.csv)")
+        if not f:
+            return
+        try:
+            ds, mo_ta = doc_diem(f)
+        except Exception as e:  # noqa: BLE001 – file của người dùng, lỗi nào cũng báo chứ không văng
+            QMessageBox.critical(self, "Không đọc được tọa độ", str(e) or type(e).__name__)
+            return
+        cot = self.du_an()[0].tuyen[0].cot
+        tinh = self.o_quy_cach.currentText()
+        hop = HopNhapToaDo(self, Path(f).name, mo_ta, goi_y_cach_gan(cot, ds),
+                           tinh if tinh in KINH_TUYEN_TRUC else "")
+        if hop.exec() != QDialog.Accepted:
+            return
+        if hop.cach() == "thay" and len(cot) > 1 and QMessageBox.question(
+                self, "Thay cả tuyến", f"Tuyến đang có {len(cot)} cột sẽ bị thay bằng {len(ds)} điểm vừa nhập "
+                "(mất loại cột, vật tư đã nhập). Tiếp tục?") != QMessageBox.Yes:
+            return
+        self.nhap_toa_do(ds, hop.kinh_tuyen_truc(), hop.mui(), hop.cach(), Path(f).name)
+
+    def nhap_toa_do(self, ds_diem, kinh_tuyen_truc: float, mui: int, cach: str, nguon: str = "") -> list[str]:
+        """Đổi các điểm sang VN-2000 và đưa vào bảng cột. Trả về các thông báo (cũng hiện ở ô cảnh báo)."""
+        du_an, _ = self.du_an()
+        canh_bao = doi_sang_vn2000(ds_diem, kinh_tuyen_truc, mui)
+        tuyen = du_an.tuyen[0]
+        tuyen.cot, tin = gan_toa_do(tuyen.cot, ds_diem, cach, self.cfg["goc_toi_da_cot_do"])
+        du_an.thong_tin.he_toa_do = mo_ta_he_toa_do(kinh_tuyen_truc, mui)
+        tin = [f"Nhập tọa độ từ {nguon or 'file'}: {len(ds_diem)} điểm, đổi sang {du_an.thong_tin.he_toa_do}. "
+               f"Tọa độ Google Earth / GPS cầm tay chỉ chính xác cỡ vài mét."] + tin + canh_bao
+        du_an.canh_bao_nhap = tin
+        self._nap(du_an)
+        self.xem.khop()
+        return tin
+
+    def _bat_keo_cot(self, bat: bool):
+        self.xem.cho_keo = bat
+        if bat and not self.du_an()[0].tuyen[0].dung_xy():
+            self.statusBar().showMessage("Kéo cột chỉ dùng được khi mọi cột đã có tọa độ X, Y "
+                                         "(nhập tay hoặc bấm 'Nhập tọa độ…').", 10000)
+
+    def _cot_da_keo(self, chi_so: int, x_bac: float, y_dong: float):
+        """Người dùng kéo một cột trên khung xem trước: ghi X, Y mới vào bảng."""
+        dong = next((r for r, i in enumerate(getattr(self, "_dong_cot", [])) if i == chi_so), -1)
+        if dong < 0:
+            return
+        self._dang_nap = True                      # hai ô đổi cùng lúc: chỉ cập nhật một lần
+        self.bang.item(dong, COT_X).setText(dinh_dang_so(x_bac))
+        self.bang.item(dong, COT_Y).setText(dinh_dang_so(y_dong))
+        self._dang_nap = False
+        self.bang.selectRow(dong)
+        self.cap_nhat()
+        self.statusBar().showMessage(f"Cột {self.bang.item(dong, 0).text()}: X = {dinh_dang_so(x_bac)}, "
+                                     f"Y = {dinh_dang_so(y_dong)}", 6000)
+
     def hoi_mo_file(self):
         f, _ = QFileDialog.getOpenFileName(self, "Mở số liệu tuyến", "", "Excel (*.xlsx)")
         if f:
@@ -574,10 +787,24 @@ class CuaSoChinh(QMainWindow):
         if self._thu(lambda: (xuat_dxf(du_an, dxf), xuat_pdf(dxf, f)), "Lỗi xuất PDF"):
             self.statusBar().showMessage(f"Đã xuất {f} (kèm {Path(dxf).name})", 10000)
 
+    def xuat_ho_so(self):
+        """Bộ hồ sơ: một DXF nhiều layout + một PDF nhiều trang cùng tên."""
+        if not self._cho_phep_xuat():
+            return
+        f, _ = QFileDialog.getSaveFileName(self, "Xuất bộ hồ sơ bản vẽ", self._ten_goi_y("_ho_so.dxf"), "DXF (*.dxf)")
+        if not f:
+            return
+        du_an = self.du_an()[0]
+        pdf = str(Path(f).with_suffix(".pdf"))
+        kq = {}
+        if self._thu(lambda: (kq.setdefault("to", xuat_ho_so(du_an, f, self.cfg)[2]), xuat_pdf(f, pdf)),
+                     "Lỗi xuất bộ hồ sơ"):
+            self.statusBar().showMessage(f"Đã xuất bộ hồ sơ {len(kq['to'])} tờ: {f} (kèm {Path(pdf).name})", 12000)
+
     def xuat_vat_tu(self):
         if not self._cho_phep_xuat():
             return
-        f, _ = QFileDialog.getSaveFileName(self, "Xuất bảng vật liệu", self._ten_goi_y("_vat_lieu.xlsx"), "Excel (*.xlsx)")
+        f, _ = QFileDialog.getSaveFileName(self, "Xuất bảng Excel (vật liệu, kê cột)", self._ten_goi_y("_vat_lieu.xlsx"), "Excel (*.xlsx)")
         if f:
             du_an = self.du_an()[0]
             if self._thu(lambda: ghi_bang_vat_lieu(du_an, self.cfg, f), "Lỗi xuất bảng vật liệu"):
@@ -586,7 +813,8 @@ class CuaSoChinh(QMainWindow):
 
 def tu_thu(thu_muc_ra: str, file_excel: str | None) -> int:
     """Tự kiểm tra bản đóng gói (.exe) – không cần người bấm: mở cửa sổ, nạp số liệu, xuất DXF + PDF
-    + bảng vật liệu vào thu_muc_ra, ghi kết quả ra tu_thu.log. Trả về 0 nếu mọi bước đều được."""
+    + bảng vật liệu + bộ hồ sơ nhiều tờ, nhập tọa độ từ KML vào thu_muc_ra, ghi kết quả ra tu_thu.log.
+    Trả về 0 nếu mọi bước đều được."""
     import traceback
 
     ra = Path(thu_muc_ra)
@@ -609,6 +837,24 @@ def tu_thu(thu_muc_ra: str, file_excel: str | None) -> int:
         nhat_ky.append(f"PDF: {pdf.stat().st_size} byte")
         vt = ghi_bang_vat_lieu(du_an, w.cfg, ra / "tu_thu_vat_lieu.xlsx")
         nhat_ky.append(f"Bảng vật liệu: {Path(vt).stat().st_size} byte")
+        hs, _, cac_to = xuat_ho_so(du_an, ra / "tu_thu_ho_so.dxf", w.cfg)
+        pdf_hs = xuat_pdf(hs, ra / "tu_thu_ho_so.pdf")
+        nhat_ky.append(f"Bộ hồ sơ: {len(cac_to)} tờ ({', '.join(t.layout for t in cac_to)}), "
+                       f"DXF {hs.stat().st_size} byte, PDF {pdf_hs.stat().st_size} byte")
+        # nhập tọa độ: ghi một KML nhỏ rồi đọc lại, đổi sang VN-2000, gán vào tuyến
+        kml = ra / "tu_thu_toa_do.kml"
+        kml.write_text('<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+                       + "".join(f"<Placemark><name>{i + 1}</name><Point><coordinates>{105.8442 + i * 0.001},"
+                                 f"{21.5936 + i * 0.0004},0</coordinates></Point></Placemark>" for i in range(4))
+                       + "</Document></kml>", encoding="utf-8")
+        ds_diem, mo_ta = doc_diem(kml)
+        w.nhap_toa_do(ds_diem, 106.5, 3, "thay", kml.name)
+        app.processEvents()
+        tuyen = w.du_an()[0].tuyen[0]
+        nhat_ky.append(f"Nhập tọa độ KML: {mo_ta}; cột 1: X = {tuyen.cot[0].x}, Y = {tuyen.cot[0].y}; "
+                       f"dài tuyến {tuyen.chieu_dai():.1f} m")
+        if len(tuyen.cot) != 4 or not tuyen.dung_xy():
+            raise RuntimeError("nhập tọa độ từ KML không ra đủ 4 cột có X, Y")
         w.close()
         app.processEvents()
         nhat_ky.append("KẾT QUẢ: ĐẠT")

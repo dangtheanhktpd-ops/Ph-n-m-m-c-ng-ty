@@ -162,7 +162,7 @@ def test_liet_ke_tung_cot():
 def test_file_bang_vat_lieu(tmp_path):
     da = du_an_mau()
     wb = load_workbook(ghi_bang_vat_lieu(da, CFG, tmp_path / "vl.xlsx"))
-    assert wb.sheetnames == ["LietKeTungCot", "TongHop"]
+    assert wb.sheetnames == ["LietKeTungCot", "TongHop", "BangKeCot"]
     ws = wb["LietKeTungCot"]
     assert ws.page_setup.orientation == "landscape" and ws.page_setup.paperSize == 8      # A3 ngang
     assert ws.print_title_rows == "$2:$3"                                                 # lặp tiêu đề

@@ -243,35 +243,39 @@ class ThaiBinh(QuyCach):
                          align=CL.MIDDLE_LEFT)
         return ten
 
-    def gia_tri_khung_ten(self, du_an, ty_le: int, cong_ty: dict) -> dict[str, str]:
+    def ten_mat_bang(self, du_an) -> str:
+        return f"MẶT BẰNG TUYẾN ĐƯỜNG DÂY {du_an.thong_tin.cap_dien_ap}".strip()
+
+    def gia_tri_khung_ten(self, du_an, ty_le: int, cong_ty: dict, to=None) -> dict[str, str]:
         """Giá trị điền vào thuộc tính. Ô không có số liệu -> để trống.
-        Bộ Thái Bình giữ chức danh in sẵn của bản mẫu; chỉ lấy tên đơn vị từ hồ sơ công ty."""
+        Bộ Thái Bình giữ chức danh in sẵn của bản mẫu; chỉ lấy tên đơn vị từ hồ sơ công ty.
+        to: tờ của bộ hồ sơ – tên bản vẽ, ký hiệu, tỷ lệ lấy theo tờ."""
         tt = du_an.thong_tin
         gt = {
             "DON_VI_CAP_TREN": tt.don_vi_cap_tren or cong_ty.get("don_vi_cap_tren", ""),
             "DON_VI": tt.don_vi_thiet_ke or cong_ty.get("ten_cong_ty", ""),
-            "TY_LE": f"1/{ty_le}",
+            "TY_LE": to.ty_le if to else f"1/{ty_le}",
             "THOI_GIAN": tt.thoi_gian,
-            "BVS": tt.so_ban_ve,
+            "BVS": to.ky_hieu if to else tt.so_ban_ve,
         }
         ct = f"CT: {tt.ten_cong_trinh}" if tt.ten_cong_trinh else ""
         for i, s in enumerate(chia_dong(ct, 3, 48), start=1):
             gt[f"CONG_TRINH_{i}"] = s
-        ten_bv = tt.ten_ban_ve or f"MẶT BẰNG TUYẾN ĐƯỜNG DÂY {tt.cap_dien_ap}".strip()
+        ten_bv = to.ten if to else (tt.ten_ban_ve or self.ten_mat_bang(du_an))
         for i, s in enumerate(chia_dong(ten_bv, 3, 26, can_giua=True), start=1):
             gt[f"TEN_BAN_VE_{i}"] = s
         return {k: ("" if v is None else str(v)) for k, v in gt.items()}
 
-    def ve_khung(self, doc, lay, du_an, ty_le: int, cong_ty: dict) -> None:
-        chu_giai = self._chu_giai(du_an)
+    def ve_khung(self, doc, lay, du_an, ty_le: int, cong_ty: dict, to=None) -> None:
         blk_kt = self._block_khung_ten(doc)
-        blk_gc = self._block_ghi_chu(doc, chu_giai)
         _, y0, x1, _ = self.vung_ve()
         ref = lay.add_blockref(blk_kt, (x1, y0), dxfattribs={"layer": "KHUNG_TEN"})
-        ref.add_auto_attribs(self.gia_tri_khung_ten(du_an, ty_le, cong_ty))
+        ref.add_auto_attribs(self.gia_tri_khung_ten(du_an, ty_le, cong_ty, to))
         trai, phai = sum(self.COT[:3]) - 3, sum(self.COT[3:]) - 3
         self.ep_vua_o(ref, {"DON_VI_CAP_TREN": trai, "DON_VI": trai, "CONG_TRINH": phai,
                             "TEN_BAN_VE": phai, "CHUC_DANH": self.COT[0] - 2, "HO_TEN": self.COT[1] - 2,
                             "THOI_GIAN": self.COT[4] - 1.5, "BVS": self.COT[5] - 1.5})
-        ref = lay.add_blockref(blk_gc, (x1, y0 + self.CAO_KT), dxfattribs={"layer": "KHUNG_TEN"})
-        ref.add_auto_attribs({"GHI_CHU_1": "", "GHI_CHU_2": ""})
+        if to is None or to.chu_giai:              # ô ghi chú ký hiệu chỉ có ở tờ mặt bằng
+            blk_gc = self._block_ghi_chu(doc, self._chu_giai(du_an))
+            ref = lay.add_blockref(blk_gc, (x1, y0 + self.CAO_KT), dxfattribs={"layer": "KHUNG_TEN"})
+            ref.add_auto_attribs({"GHI_CHU_1": "", "GHI_CHU_2": ""})

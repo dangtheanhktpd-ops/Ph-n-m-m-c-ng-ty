@@ -41,7 +41,32 @@ def du_an_mau() -> DuAn:
     return DuAn(thong_tin=tt, tuyen=[Tuyen("Tuyến mẫu", 10.0, ds)])
 
 
+def tao_kml_mau(path: Path = GOC / "samples" / "mau_toa_do.kml") -> Path:
+    """File KML mẫu để thử chức năng nhập tọa độ: 10 điểm ghim trùng tên 10 cột của mau_10_cot.xlsx,
+    đặt đúng hình dạng tuyến mẫu. Vị trí là GIẢ (một điểm bất kỳ ở Thái Nguyên), không phải tuyến thật.
+    Dùng với kinh tuyến trục 106°30', múi 3°."""
+    from .core.toa_do import wgs84_sang_vn2000
+
+    kinh_tuyen_truc, goc_x, goc_y = 106.5, 2388814.65, 431899.89          # VN-2000 của cột 1 (X Bắc, Y Đông)
+    dong = []
+    tuyen = du_an_mau().tuyen[0]
+    for c, (ngang, dung) in zip(tuyen.cot, tuyen.toa_do()):
+        x_dich, y_dich = goc_x + dung, goc_y + ngang
+        vi, kinh = 21.5936, 105.8442
+        for _ in range(8):                         # dò ngược: chỉnh kinh/vĩ độ tới khi đổi xuôi ra đúng X, Y
+            x, y = wgs84_sang_vn2000(vi, kinh, kinh_tuyen_truc)
+            vi += (x_dich - x) / 110_700.0
+            kinh += (y_dich - y) / 103_500.0
+        dong.append(f"    <Placemark><name>{c.ten}</name><Point><coordinates>{kinh:.8f},{vi:.8f},0"
+                    f"</coordinates></Point></Placemark>")
+    path.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n'
+                    "  <Document>\n    <name>Tuyến mẫu – số liệu giả để chạy thử LĐ-CAD</name>\n"
+                    + "\n".join(dong) + "\n  </Document>\n</kml>\n", encoding="utf-8")
+    return path
+
+
 if __name__ == "__main__":
     print(ghi_excel(du_an_mau(), GOC / "samples" / "mau_10_cot.xlsx"))
+    print(tao_kml_mau())
     print(tao_file_mac_dinh())
     print(tao_file_cong_ty())
