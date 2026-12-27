@@ -8,7 +8,7 @@ Không cần mạng. Ảnh và PDF được xử lý ngay trên máy, không g�
 
 | Việc | Cách làm |
 |---|---|
-| **Tách dấu / chữ ký ra nền trong suốt** | Mở ảnh scan hoặc PDF → kéo chọn quanh dấu, chữ ký → nút xanh **Tách dấu / chữ ký**. Tự nhận dấu đỏ, mực xanh, hoặc lấy cả hai và bỏ chữ đen |
+| **Tách dấu / chữ ký ra nền trong suốt** | Mở ảnh scan hoặc PDF → kéo chọn quanh dấu, chữ ký → nút xanh **Tách dấu / chữ ký**. Tự nhận dấu đỏ, mực xanh, hoặc lấy cả hai và bỏ chữ đen. Tự bỏ vết mờ lẻ của bản scan |
 | **Dán sang file khác** | Hình đã tách nằm trong **Kho dấu, chữ ký**. Mở PDF khác → bấm hình trong kho → kéo tới chỗ cần đặt. Hình ra đúng cỡ thật (mm) |
 | **Đưa vào Word** | Tệp → *Lưu lớp đang chọn thành PNG nền trong suốt* (file có ghi dpi nên chèn vào Word ra đúng cỡ) |
 | **Xuất PDF giữ nguyên khổ trang** | Trang chỉ dán thêm dấu / chữ ký / chữ: nội dung gốc giữ nguyên (chữ vẫn bôi đen, tìm kiếm được). Trang bị sửa trực tiếp trên ảnh: thay bằng ảnh đúng khổ đó |
@@ -28,6 +28,7 @@ File gốc không bao giờ bị ghi đè: bản đã sửa luôn là file mới
 - Chữ thêm vào PDF được lưu thành hình (nét ở 200 dpi), không phải chữ bôi đen được.
 - PDF có khóa sửa / mật khẩu: xuất ra được nhưng mọi trang thành ảnh.
 - PDF có **chữ ký số**: sửa xong thì chữ ký số mất hiệu lực (phần mềm có cảnh báo khi mở).
+- Tách riêng dấu ở chỗ chữ ký đè lên thì dấu bị khuyết nét (nên tách cả khối dấu + chữ ký). Chữ ký mực đen lẫn với chữ in đen thì phải tẩy tay phần chữ in.
 - Chỉ thử trên Chromium (cùng nhân với Chrome, Edge). Chưa thử Firefox, Safari.
 
 ## Lưu ý khi dùng dấu, chữ ký dạng hình
