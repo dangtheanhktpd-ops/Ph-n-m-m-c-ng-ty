@@ -54,12 +54,12 @@ function laPdf(dau, ten, kieu) {
   return /\.pdf$/i.test(ten || '') || kieu === 'application/pdf';
 }
 
+function dongNguon(ng) {
+  Promise.resolve().then(function () { return ng.js.destroy(); }).catch(function () {}).then(function () { if (ng.worker) ng.worker.terminate(); });
+}
 function datTaiLieu(doc) {
   if (A.huyTam) A.huyTam();
-  if (S.doc && S.doc.pdf && S.doc.pdf.js) {
-    var cu = S.doc.pdf;
-    Promise.resolve().then(function () { return cu.js.destroy(); }).catch(function () {}).then(function () { if (cu.worker) cu.worker.terminate(); });
-  }
+  if (S.doc && S.doc !== doc) (S.doc.sources || []).forEach(dongNguon);
   S.doc = doc; S.pageIndex = 0; S.sel = null; S.crop = null;
   S.clone = { src: null, off: null };
   H.undo.length = 0; H.redo.length = 0;
@@ -69,19 +69,24 @@ function datTaiLieu(doc) {
   A.capNhat();
   A.vuaManHinh();
 }
+A.datTaiLieu = datTaiLieu;
 
-/* tyLe: {scale: số điểm ảnh trên mỗi point (1/72 inch) hoặc null nếu không rõ cỡ in, nguon} */
-A.newDoc = function (canvas, ten, tyLe) {
-  var nen = mkLayer(canvas, { name: 'Ảnh gốc', locked: true });
-  datTaiLieu({
-    name: ten || 'anh', kind: 'image', dirty: false, pdf: null, nguonCo: tyLe ? tyLe.nguon : null,
-    pages: [{ src: null, w: canvas.width, h: canvas.height, scale: tyLe ? tyLe.scale : null, vt: null, layers: [nen], loaded: true, baseModified: true, touched: true }],
+/* Trang ảnh (không lấy từ PDF). tyLe: {scale: số điểm ảnh trên mỗi point (1/72 inch) hoặc null nếu không rõ cỡ in} */
+function trangAnh(canvas, tyLe, tenLop) {
+  return mkPage({
+    w: canvas.width, h: canvas.height, scale: tyLe ? tyLe.scale : null,
+    layers: [mkLayer(canvas, { name: tenLop || 'Ảnh gốc', locked: true })], loaded: true, baseModified: true, touched: true,
   });
+}
+A.newDoc = function (canvas, ten, tyLe) {
+  datTaiLieu({ name: ten || 'anh', kind: 'image', dirty: false, sources: [], nguonCo: tyLe ? tyLe.nguon : null, pages: [trangAnh(canvas, tyLe)] });
 };
 
 A.openFile = async function (file) {
   var ten = file.name || 'anh-dan.png';
   var dau = new Uint8Array(await file.slice(0, 262144).arrayBuffer());
+  if (laDuAn(dau)) return A.moDuAn(file);
+  if (laPsd(dau)) return A.moPsd(file);
   if (laPdf(dau.subarray(0, 1024), ten, file.type)) return A.openPdf(new Uint8Array(await file.arrayBuffer()), ten);
   var c = await A.decodeImage(file);
   A.newDoc(c, ten, tyLeAnh(docDpi(dau) * (c._k || 1), c.width, c.height));
@@ -125,7 +130,14 @@ function napPdf(bytes, w) {
 }
 /* Dùng cho kiểm thử: đọc một file PDF bằng đúng cách nạp của phần mềm */
 A.docPdfThu = function (bytes) { var w = taoWorkerPdf(); if (!w) chayPdfLuongChinh(); return napPdf(bytes, w); };
-A.openPdf = async function (bytes, ten) {
+/* Đặt kích thước trang theo trang PDF gốc và góc xoay hiện tại */
+function datKhung(p, pg) {
+  var vp = pg.getViewport({ scale: p.scale, rotation: (pg.rotate + p.rot) % 360 });
+  p.w = Math.round(vp.width); p.h = Math.round(vp.height); p.vt = vp.transform.slice();
+  return vp;
+}
+/* Mở một file PDF làm "nguồn": trả về nguồn và danh sách trang (chưa dựng ảnh) */
+async function moNguonPdf(bytes, ten) {
   var w = taoWorkerPdf(), js;
   if (!w) chayPdfLuongChinh();
   try { js = await napPdf(bytes, w); }
@@ -134,55 +146,60 @@ A.openPdf = async function (bytes, ten) {
     chayPdfLuongChinh(); w = null;
     js = await napPdf(bytes, null);
   }
-  var pages = [], i, n = js.numPages;
-  var kDpi = S.pdfDpi / 72;
-  for (i = 1; i <= n; i++) {
-    var pg = await js.getPage(i);
-    var v1 = pg.getViewport({ scale: 1 });
-    var k = Math.min(kDpi, MAX_CANH / Math.max(v1.width, v1.height));
-    var vp = pg.getViewport({ scale: k });
-    pages.push({
-      src: i - 1, w: Math.round(vp.width), h: Math.round(vp.height), scale: k, vt: vp.transform.slice(),
-      layers: [], loaded: false, baseModified: false, touched: false,
-    });
+  var ng = { ten: ten || 'tai-lieu.pdf', bytes: bytes, js: js, worker: w, kySo: coChuKySo(bytes) };
+  var pages = [], i, kDpi = S.pdfDpi / 72;
+  for (i = 1; i <= js.numPages; i++) {
+    var pg = await js.getPage(i), v1 = pg.getViewport({ scale: 1 });
+    var p = mkPage({ nguon: ng, src: i - 1, scale: Math.min(kDpi, MAX_CANH / Math.max(v1.width, v1.height)) });
+    datKhung(p, pg);
+    pages.push(p);
   }
-  var doc = { name: ten || 'tai-lieu.pdf', kind: 'pdf', dirty: false, pages: pages, pdf: { bytes: bytes, js: js, worker: w, kySo: coChuKySo(bytes) } };
+  return { nguon: ng, pages: pages };
+}
+A.moNguonPdf = moNguonPdf;
+var CANH_BAO_KY_SO = 'File PDF này có chữ ký số. Bất kỳ chỉnh sửa nào (kể cả chèn thêm dấu, đổi thứ tự trang) cũng làm chữ ký số mất hiệu lực khi kiểm tra. Nếu cần giữ chữ ký số, đừng dùng bản đã sửa thay cho bản gốc.';
+A.openPdf = async function (bytes, ten) {
+  var kq = await moNguonPdf(bytes, ten);
+  var doc = { name: kq.nguon.ten, kind: 'pdf', dirty: false, pages: kq.pages, sources: [kq.nguon] };
   await taiTrang(doc, 0);
   datTaiLieu(doc);
-  if (doc.pdf.kySo) {
-    A.thongBaoHop('File có chữ ký số',
-      'File PDF này có chữ ký số. Bất kỳ chỉnh sửa nào (kể cả chèn thêm dấu) cũng làm chữ ký số mất hiệu lực khi kiểm tra. Nếu cần giữ chữ ký số, đừng dùng bản đã sửa thay cho bản gốc.');
-  }
+  if (kq.nguon.kySo) A.thongBaoHop('File có chữ ký số', CANH_BAO_KY_SO);
 };
 
-/* Dựng ảnh nền của một trang PDF */
+/* Dựng ảnh nền của một trang PDF (các lớp đã dán sẵn lên trang được giữ nguyên) */
 async function taiTrang(doc, i) {
   var p = doc.pages[i];
   if (p.loaded) return;
-  var pg = await doc.pdf.js.getPage(p.src + 1);
-  var vp = pg.getViewport({ scale: p.scale });
+  var pg = await p.nguon.js.getPage(p.src + 1);
+  var vp = pg.getViewport({ scale: p.scale, rotation: (pg.rotate + p.rot) % 360 });
   var c = mkCanvas(p.w, p.h), ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
   await pg.render({ canvasContext: ctx, viewport: vp }).promise;
-  p.layers = [mkLayer(c, { name: 'Trang gốc', locked: true, isBase: true })];
+  p.layers = [mkLayer(c, { name: 'Trang gốc', locked: true, isBase: true })].concat(p.layers.filter(function (l) { return !l.isBase; }));
   p.loaded = true;
 }
 A.taiTrang = taiTrang;
+/* Trả lại bộ nhớ ảnh nền của trang PDF chưa hề bị sửa điểm ảnh (cần thì dựng lại được) */
+function nhaTrang(p) {
+  if (!p.nguon || p.baseModified || p.touched) return;
+  p.layers = p.layers.filter(function (l) { return !l.isBase; }); p.loaded = false;
+}
 
+/* Chuyển tới trang số i (luôn dựng lại giao diện, dùng cả sau khi danh sách trang thay đổi) */
+async function datTrangHienTai(i) {
+  var doc = S.doc; i = clamp(i, 0, doc.pages.length - 1);
+  var p = doc.pages[i];
+  if (!p.loaded) { A.ban('Đang mở trang ' + (i + 1) + '…'); try { await taiTrang(doc, i); } finally { A.het(); } }
+  S.pageIndex = i; S.sel = null; S.crop = null;
+  S.activeId = p.layers.length ? p.layers[p.layers.length - 1].id : null;
+}
 A.gotoPage = async function (i) {
   var doc = S.doc; if (!doc || i < 0 || i >= doc.pages.length || i === S.pageIndex) return;
   if (A.huyTam) A.huyTam();
   var cu = curPage(), cuW = cu.w, cuH = cu.h;
-  if (!doc.pages[i].loaded) {
-    A.ban('Đang mở trang ' + (i + 1) + '…');
-    try { await taiTrang(doc, i); } catch (e) { A.het(); A.loi(new Error('Không dựng được trang ' + (i + 1) + '.')); return; }
-    A.het();
-  }
-  // Trang chưa hề sửa thì trả lại bộ nhớ
-  if (cu.src != null && !cu.touched) { cu.layers = []; cu.loaded = false; }
-  S.pageIndex = i; S.sel = null; S.crop = null;
+  try { await datTrangHienTai(i); } catch (e) { A.loi(new Error('Không dựng được trang ' + (i + 1) + '.')); return; }
+  nhaTrang(cu);
   var p = curPage();
-  S.activeId = p.layers[p.layers.length - 1].id;
   if (p.w !== cuW || p.h !== cuH) A.vuaManHinh();
   A.capNhat();
   A.chonODaiTrang();
@@ -306,6 +323,8 @@ A.cropPage = function (r0) {
 /* kieu: 'phai' (90° thuận kim đồng hồ), 'trai', '180', 'ngang' (lật ngang), 'doc' (lật dọc) */
 A.xoayLat = function (kieu) {
   var p = curPage(); if (!p) return;
+  var doQuay = { phai: 90, trai: 270, '180': 180 }[kieu];
+  if (doQuay && p.nguon && !p.baseModified) return A.xoayTrang(doQuay);     // trang PDF còn nguyên: xoay không mất chất lượng
   var ten = { phai: 'Xoay phải 90°', trai: 'Xoay trái 90°', '180': 'Xoay 180°', ngang: 'Lật ngang', doc: 'Lật dọc' }[kieu];
   record(ten, function () {
     var W = p.w, Hh = p.h;

@@ -91,6 +91,24 @@ function rgbToHex(r, g, b) {
   return '#' + [r, g, b].map(function (v) { return clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0'); }).join('');
 }
 
+/* Kiểu hòa trộn: tên trên canvas -> [tên hiển thị, tên trong PDF] */
+var HOA_TRON = {
+  multiply: ['Nhân (đóng đè, như dấu thật)', 'Multiply'], screen: ['Màn chiếu (làm sáng)', 'Screen'], overlay: ['Phủ', 'Overlay'],
+  darken: ['Lấy phần tối hơn', 'Darken'], lighten: ['Lấy phần sáng hơn', 'Lighten'], 'color-dodge': ['Làm sáng màu', 'ColorDodge'],
+  'color-burn': ['Làm cháy màu', 'ColorBurn'], 'hard-light': ['Ánh sáng gắt', 'HardLight'], 'soft-light': ['Ánh sáng dịu', 'SoftLight'],
+  difference: ['Hiệu', 'Difference'], exclusion: ['Loại trừ', 'Exclusion'], hue: ['Tông màu', 'Hue'], saturation: ['Độ rực', 'Saturation'],
+  color: ['Màu', 'Color'], luminosity: ['Độ sáng', 'Luminosity'],
+};
+
+/* ---------- Trang ---------- */
+var _demTrang = 1;
+/* nguon: file PDF mà trang lấy từ đó (null = trang ảnh); src: số thứ tự trang trong file đó;
+ * rot: góc xoay thêm so với file gốc (0, 90, 180, 270) */
+function mkPage(props) {
+  var p = { id: 'P' + (_demTrang++), nguon: null, src: null, rot: 0, w: 1, h: 1, scale: null, vt: null, layers: [], loaded: false, baseModified: false, touched: false };
+  return Object.assign(p, props);
+}
+
 /* ---------- Lớp ảnh ---------- */
 var _dem = 1;
 function mkLayer(canvas, props) {
@@ -98,7 +116,7 @@ function mkLayer(canvas, props) {
     id: 'L' + (_dem++), name: 'Lớp', canvas: canvas,
     cx: canvas.width / 2, cy: canvas.height / 2, sx: 1, sy: 1, rot: 0,
     opacity: 1, blend: 'normal', visible: true, locked: false, isBase: false,
-    kind: 'bitmap', text: null, mm: null,
+    kind: 'bitmap', text: null, mm: null, anhId: null,
   };
   if (props) Object.assign(L, props);
   return L;
@@ -131,7 +149,7 @@ function drawLayer(ctx, L, smooth) {
   var m = layerMatrix(L);
   ctx.save();
   ctx.globalAlpha = L.opacity;
-  ctx.globalCompositeOperation = L.blend === 'multiply' ? 'multiply' : 'source-over';
+  ctx.globalCompositeOperation = HOA_TRON[L.blend] ? L.blend : 'source-over';
   ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
   ctx.imageSmoothingEnabled = smooth !== false;
   ctx.imageSmoothingQuality = 'high';
@@ -189,38 +207,41 @@ function pushEntry(en) {
     tong += H.undo[i].bytes || 0;
     if (H.undo.length - i > H.MAX || tong > H.MAX_BYTES) { H.undo.splice(0, i + 1); break; }
   }
-  var p = curPage(); if (p) p.touched = true;
+  var p = en.trang || curPage(); if (p) p.touched = true;
   if (S.doc) S.doc.dirty = true;
 }
 /* Gom nhiều bước thành một bước hoàn tác */
 function group(label, fn) {
   if (H.group) return fn();
-  var g = { label: label, page: S.pageIndex, items: [] };
+  var g = { label: label, trang: curPage(), items: [] };
   H.group = g;
   try { fn(); } finally { H.group = null; }
   if (!g.items.length) return;
   pushEntry({
-    label: label, page: g.page,
+    label: label, trang: g.trang,
     bytes: g.items.reduce(function (a, b) { return a + (b.bytes || 0); }, 0),
     undo: function () { for (var i = g.items.length - 1; i >= 0; i--) g.items[i].undo(); },
     redo: function () { for (var i = 0; i < g.items.length; i++) g.items[i].redo(); },
   });
 }
+/* Ảnh chụp trạng thái một trang (các lớp dùng chung canvas với trang, không chép điểm ảnh) */
 function snapPage(p) {
-  return { w: p.w, h: p.h, scale: p.scale, baseModified: p.baseModified, activeId: S.activeId, layers: p.layers.map(cloneLayer) };
+  return { w: p.w, h: p.h, scale: p.scale, rot: p.rot, vt: p.vt, baseModified: p.baseModified, activeId: S.activeId, layers: p.layers.map(cloneLayer) };
 }
 function restorePage(p, s) {
-  p.w = s.w; p.h = s.h; p.scale = s.scale; p.baseModified = s.baseModified;
+  p.w = s.w; p.h = s.h; p.scale = s.scale; p.rot = s.rot; p.vt = s.vt; p.baseModified = s.baseModified;
   p.layers = s.layers.map(cloneLayer);
+  p.loaded = p.nguon ? p.layers.some(function (l) { return l.isBase; }) : true;
+  if (p !== curPage()) return;
   S.activeId = layerById(p, s.activeId) ? s.activeId : (p.layers.length ? p.layers[p.layers.length - 1].id : null);
 }
 /* Ghi một bước thay đổi cấu trúc (thêm/xóa/dời lớp, đổi cỡ trang...) đã có ảnh chụp trước đó */
-function pushSnap(label, before) {
-  var idx = S.pageIndex, after = snapPage(curPage());
+function pushSnap(label, before, trang) {
+  var p = trang || curPage(), after = snapPage(p);
   pushEntry({
-    label: label, page: idx,
-    undo: function () { restorePage(S.doc.pages[idx], before); },
-    redo: function () { restorePage(S.doc.pages[idx], after); },
+    label: label, trang: p,
+    undo: function () { restorePage(p, before); },
+    redo: function () { restorePage(p, after); },
   });
 }
 function record(label, fn) {
@@ -230,19 +251,20 @@ function record(label, fn) {
 }
 /* Ghi một bước sửa điểm ảnh: patch = phần ảnh cũ trong khung r của lớp L */
 function pushPatch(L, label, r, patch) {
-  var idx = S.pageIndex, p = curPage(), truoc = p.baseModified, laNen = L.isBase, id = L.id;
+  var p = curPage(), truoc = p.baseModified, laNen = L.isBase, id = L.id;
   if (laNen) p.baseModified = true;
+  L.anhId = null;                       // điểm ảnh đã khác: không còn dùng chung hình với các bản sao ở trang khác
   var en = {
-    label: label, page: idx, bytes: r.w * r.h * 4, patch: patch,
+    label: label, trang: p, bytes: r.w * r.h * 4, patch: patch,
     doi: function () {
-      var l = layerById(S.doc.pages[idx], id); if (!l) return;
+      var l = layerById(p, id); if (!l) return;
       var gio = copyRegion(l.canvas, r), cx = ctxSach(l.canvas);
       cx.clearRect(r.x, r.y, r.w, r.h); cx.drawImage(en.patch, r.x, r.y);
       cx.restore();
-      en.patch = gio;
+      en.patch = gio; l.anhId = null;
     },
-    undo: function () { en.doi(); if (laNen) S.doc.pages[idx].baseModified = truoc; },
-    redo: function () { en.doi(); if (laNen) S.doc.pages[idx].baseModified = true; },
+    undo: function () { en.doi(); if (laNen) p.baseModified = truoc; },
+    redo: function () { en.doi(); if (laNen) p.baseModified = true; },
   };
   pushEntry(en);
 }
@@ -264,23 +286,26 @@ function rasterizeIfText(L) {
 
 A.flatten = flatten;
 
-A.undo = async function () {
+/* Hoàn tác / làm lại: nếu bước đó thuộc trang khác thì chuyển sang trang ấy trước */
+async function chayLichSu(tu, sang, lam) {
   if (A.huyTam) A.huyTam();
-  var en = H.undo.pop(); if (!en) return;
-  if (en.page !== S.pageIndex) await A.gotoPage(en.page);
-  en.undo(); H.redo.push(en);
+  var en = tu.pop(); if (!en) return;
+  if (en.trang) {
+    var i = S.doc.pages.indexOf(en.trang);
+    if (i >= 0 && i !== S.pageIndex) await A.gotoPage(i);
+  }
+  var p0 = curPage(), w0 = p0 && p0.w, h0 = p0 && p0.h;
+  await en[lam]();
+  sang.push(en);
   A.sauLichSu();
-};
-A.redo = async function () {
-  if (A.huyTam) A.huyTam();
-  var en = H.redo.pop(); if (!en) return;
-  if (en.page !== S.pageIndex) await A.gotoPage(en.page);
-  en.redo(); H.undo.push(en);
-  A.sauLichSu();
-};
+  var p1 = curPage();
+  if (p1 && (p1 !== p0 || p1.w !== w0 || p1.h !== h0)) A.vuaManHinh();
+}
+A.undo = function () { return chayLichSu(H.undo, H.redo, 'undo'); };
+A.redo = function () { return chayLichSu(H.redo, H.undo, 'redo'); };
 A.sauLichSu = function () {
   var p = curPage();
-  if (S.sel && (S.sel.mask.width !== p.w || S.sel.mask.height !== p.h)) S.sel = null;
+  if (S.sel && (!p || S.sel.mask.width !== p.w || S.sel.mask.height !== p.h)) S.sel = null;
   S.crop = null;
   if (S.doc) S.doc.dirty = true;
   A.capNhat();

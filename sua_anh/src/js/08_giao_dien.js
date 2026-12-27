@@ -96,7 +96,7 @@ async function chenAnh(files) {
     } catch (e) { A.loi(e); }
   }
 }
-A.lenhMo = function () { chonFile('image/*,application/pdf,.pdf', false, function (f) { moFileMoi(f[0]); }); };
+A.lenhMo = function () { chonFile('image/*,application/pdf,.pdf,.psd,.suaanh', false, function (f) { moFileMoi(f[0]); }); };
 A.lenhChen = function () {
   if (!S.doc) return A.lenhMo();
   chonFile('image/*', true, chenAnh);
@@ -140,6 +140,72 @@ A.lenhDoiCo = function () {
     nut: [{ ten: 'Hủy', huy: true }, { ten: 'Đổi', chinh: true, lam: function () { A.doiCoAnh(+oW.value, +oH.value); } }],
   });
 };
+/* Hộp hỏi "các trang nào": trả về danh sách trang hoặc null nếu hủy. them: các dòng thêm vào hộp; kiemTra(ds) trả về chuỗi lỗi nếu có */
+function hoiTrang(tieuDe, loiDan, macDinh, tenNut, them) {
+  var n = S.doc.pages.length;
+  var o = h('input', { type: 'text', value: macDinh || String(S.pageIndex + 1), style: 'flex:1' }), ds = null;
+  return A.hopThoai({
+    tieuDe: tieuDe, than: [h('p', { text: loiDan }),
+      h('div', { class: 'hang' }, h('label', { text: 'Các trang' }), o),
+      h('p', { class: 'ghi-chu', text: 'Ví dụ: 1-3, 5, 8-' + n + '. Tài liệu có ' + n + ' trang, đang xem trang ' + (S.pageIndex + 1) + '.' })].concat(them || []),
+    nut: [{ ten: 'Hủy', huy: true, giaTri: null }, {
+      ten: tenNut, chinh: true, lam: function () {
+        ds = docKhoang(o.value, n);
+        if (!ds) { A.toast('Chưa đọc được danh sách trang. Viết kiểu: 1-3, 5', true); return false; }
+        return ds;
+      },
+    }],
+  }).xong.then(function (v) { return v || null; });
+}
+A.lenhXoaTrang = async function () {
+  if (!S.doc) return;
+  if (S.doc.pages.length < 2) return A.toast('Tài liệu chỉ có một trang.');
+  var ds = await hoiTrang('Xóa trang', 'Xóa các trang sau khỏi tài liệu (file gốc không bị ảnh hưởng, hoàn tác được bằng Ctrl+Z):', null, 'Xóa');
+  if (ds) await A.chay('Đang xóa trang…', function () { return A.xoaTrang(ds); });
+};
+A.lenhXoayNhieu = async function () {
+  if (!S.doc) return;
+  var oGoc = h('select', null, h('option', { value: 90, text: 'Sang phải 90°' }), h('option', { value: 270, text: 'Sang trái 90°' }), h('option', { value: 180, text: '180°' }));
+  var ds = await hoiTrang('Xoay nhiều trang', 'Xoay các trang sau:', '1-' + S.doc.pages.length, 'Xoay', [h('div', { class: 'hang' }, h('label', { text: 'Góc xoay' }), oGoc)]);
+  if (ds) await A.chay('Đang xoay trang…', function () { return A.xoayTrang(+oGoc.value, ds); });
+};
+A.lenhTachTrang = async function () {
+  if (!S.doc) return;
+  var ds = await hoiTrang('Tách trang ra file PDF riêng', 'Lưu các trang sau thành một file PDF mới (tài liệu đang mở giữ nguyên):', null, 'Tách và lưu…');
+  if (!ds) return;
+  var so = ds.map(function (p) { return S.doc.pages.indexOf(p) + 1; });
+  await A.xuatPdf(ds, '_trang-' + (so.length > 3 ? so[0] + '-' + so[so.length - 1] : so.join('-')));
+};
+A.lenhChenTrang = function () {
+  if (!S.doc) return A.lenhMo();
+  chonFile('image/*,application/pdf,.pdf', true, function (files) { A.chay('Đang chèn trang…', function () { return A.chenTrang(files); }); });
+};
+A.lenhDanNhieuTrang = async function () {
+  var L = activeLayer(); if (!L) return;
+  if (L.isBase) return A.toast('Hãy chọn lớp dấu / chữ ký cần dán (ở bảng Lớp), không phải trang gốc.', true);
+  if (S.doc.pages.length < 2) return A.toast('Tài liệu chỉ có một trang.');
+  var ds = await hoiTrang('Dán lớp lên nhiều trang', 'Dán lớp "' + L.name + '" lên các trang sau, cùng vị trí và cùng cỡ như ở trang đang xem:', '1-' + S.doc.pages.length, 'Dán');
+  if (!ds) return;
+  var n = A.danNhieuTrang(ds);
+  if (n) A.toast('Đã dán lên ' + n + ' trang. Muốn chỉnh riêng trang nào thì mở trang đó.');
+};
+A.lenhGiapLai = async function () {
+  var L = activeLayer(); if (!L) return;
+  if (L.isBase) return A.toast('Hãy đặt con dấu lên trang (bấm hình trong kho) rồi chọn lớp dấu đó trước.', true);
+  if (S.doc.pages.length < 2) return A.toast('Dấu giáp lai cần tài liệu từ 2 trang trở lên.');
+  var oToiDa = h('input', { type: 'number', min: 2, max: 50, value: 5 });
+  var oViTri = h('input', { type: 'number', min: 0, max: 100, value: 50 });
+  var oBo = h('input', { type: 'checkbox', checked: true });
+  var ds = await hoiTrang('Đóng dấu giáp lai', 'Chia hình con dấu "' + L.name + '" thành các dải dọc, mỗi trang một dải áp sát mép phải:', '1-' + S.doc.pages.length, 'Đóng dấu', [
+    h('div', { class: 'hang' }, h('label', { text: 'Mỗi con dấu chia cho tối đa' }), oToiDa, h('span', { text: 'trang' })),
+    h('div', { class: 'hang' }, h('label', { text: 'Vị trí theo chiều cao trang' }), oViTri, h('span', { text: '% (50 = giữa mép phải)' })),
+    h('label', { class: 'hang' }, oBo, 'Bỏ hình con dấu nguyên khỏi trang đang xem sau khi chia'),
+    h('p', { class: 'ghi-chu', text: 'Mặc định theo cách đóng trên giấy: giữa mép phải, mỗi dấu tối đa 5 tờ. Cỡ dấu lấy đúng theo lớp đang chọn.' })]);
+  if (!ds) return;
+  var nhom = A.giapLai(ds, +oToiDa.value, clamp(+oViTri.value || 50, 0, 100) / 100, oBo.checked);
+  if (nhom) A.toast('Đã đóng dấu giáp lai cho ' + ds.length + ' trang (' + nhom + ' con dấu).');
+};
+
 A.lenhHuongDan = function () {
   function buoc(td, ds) { return [h('p', null, h('b', { text: td })), h('ol', { style: 'margin:4px 0 10px;padding-left:20px' }, ds.map(function (d) { return h('li', { text: d }); }))]; }
   A.hopThoai({
@@ -154,6 +220,13 @@ A.lenhHuongDan = function () {
         'Bấm vào hình trong kho: hình hiện giữa trang, đúng cỡ thật. Kéo tới chỗ cần đặt; kéo góc để đổi cỡ, kéo chấm tròn để xoay.',
         'Muốn dấu trông như đóng đè lên chữ ký: ở bảng Lớp chọn kiểu hòa trộn "Nhân (đóng đè)".',
         'Bấm "Lưu…" để xuất PDF. Khổ trang và nội dung gốc giữ nguyên, file gốc không bị ghi đè.']),
+      buoc('Tài liệu nhiều trang (menu Trang)', [
+        'Dán một dấu / chữ ký lên nhiều trang: đặt nó ở một trang cho đúng chỗ, chọn lớp đó, rồi Trang → "Dán lớp đang chọn lên nhiều trang".',
+        'Dấu giáp lai: bấm hình con dấu trong kho để đặt lên trang, rồi Trang → "Đóng dấu giáp lai bằng lớp đang chọn". Con dấu được chia thành các dải, mỗi trang một dải sát mép phải.',
+        'Xoay, xóa, đổi thứ tự trang, chèn trang từ file PDF / ảnh khác, tách vài trang ra file riêng: đều ở menu Trang. Trang chỉ xoay hoặc dán thêm lớp thì nội dung gốc giữ nguyên chất lượng.']),
+      buoc('Làm dở, hôm sau làm tiếp', [
+        'Tệp → "Lưu bản đang sửa, giữ đủ các lớp (.suaanh)" (Ctrl+Shift+S). Hôm sau mở file .suaanh đó là có lại đủ các trang và các lớp.',
+        'File Photoshop (.psd) mở được như ảnh thường, mỗi lớp của Photoshop thành một lớp ở đây.']),
       buoc('Đưa vào Word', [
         'Chọn lớp dấu / chữ ký, vào Tệp → "Lưu lớp đang chọn thành PNG". Trong Word: Insert → Pictures, đặt kiểu bao chữ "In Front of Text".']),
       buoc('Sửa ảnh thường', [
@@ -179,7 +252,8 @@ function dungMenu() {
       ['Lưu (cùng loại với file gốc)…', 'Ctrl+S', A.lenhLuu],
       ['Lưu ảnh PNG…', '', function () { A.luuAnh('png'); }],
       ['Lưu ảnh JPG…', '', function () { A.luuAnh('jpg'); }],
-      ['Xuất PDF…', '', A.xuatPdf],
+      ['Xuất PDF…', '', function () { return A.xuatPdf(); }],
+      ['Lưu bản đang sửa, giữ đủ các lớp (.suaanh)…', 'Ctrl+Shift+S', A.luuDuAn],
       null,
       ['Lưu lớp đang chọn thành PNG nền trong suốt…', '', A.luuLopPng],
       ['Chép lớp / vùng chọn', 'Ctrl+C', A.chepLop],
@@ -206,6 +280,22 @@ function dungMenu() {
       null,
       ['Ép phẳng các lớp thành một', '', A.epPhang],
     ]],
+    ['Trang', [
+      ['Xoay trang này sang phải 90°', '', function () { return A.chay('Đang xoay trang…', function () { return A.xoayTrang(90); }); }],
+      ['Xoay trang này sang trái 90°', '', function () { return A.chay('Đang xoay trang…', function () { return A.xoayTrang(270); }); }],
+      ['Xoay nhiều trang…', '', A.lenhXoayNhieu],
+      null,
+      ['Đưa trang này lên trước', '', function () { return A.chuyenTrang(-1); }],
+      ['Đưa trang này ra sau', '', function () { return A.chuyenTrang(1); }],
+      ['Xóa trang…', '', A.lenhXoaTrang],
+      null,
+      ['Chèn trang từ file PDF / ảnh khác…', '', A.lenhChenTrang],
+      ['Thêm trang trắng', '', A.themTrangTrang],
+      ['Tách trang ra file PDF riêng…', '', A.lenhTachTrang],
+      null,
+      ['Dán lớp đang chọn lên nhiều trang…', '', A.lenhDanNhieuTrang],
+      ['Đóng dấu giáp lai bằng lớp đang chọn…', '', A.lenhGiapLai],
+    ]],
     ['Chỉnh màu', [
       ['Sáng / Tương phản…', '', c('sang')],
       ['Làm trắng nền giấy, đậm chữ…', '', c('giay')],
@@ -219,6 +309,9 @@ function dungMenu() {
       ['Tách dấu / chữ ký ra nền trong suốt…', '', A.tachNhanh],
       ['Lưu lớp đang chọn vào kho', '', A.khoLuuLop],
       ['Thêm vào kho từ file ảnh…', '', A.khoTuFile, 1],
+      null,
+      ['Dán lớp đang chọn lên nhiều trang…', '', A.lenhDanNhieuTrang],
+      ['Đóng dấu giáp lai bằng lớp đang chọn…', '', A.lenhGiapLai],
       null,
       ['Lưu lớp đang chọn thành PNG nền trong suốt…', '', A.luuLopPng],
     ]],
@@ -436,7 +529,7 @@ A.capNhatLop = function () {
   }, '%');
   tr.querySelector('input').addEventListener('change', function () { if (snap) { pushSnap('Độ rõ của lớp', snap); snap = null; A.henThumb(); } });
   var oTron = h('select', { onchange: function () { record('Kiểu hòa trộn', function () { L.blend = oTron.value; }); A.capNhat(); } },
-    h('option', { value: 'normal', text: 'Thường' }), h('option', { value: 'multiply', text: 'Nhân (đóng đè, như dấu thật)' }));
+    [h('option', { value: 'normal', text: 'Thường' })].concat(Object.keys(HOA_TRON).map(function (k) { return h('option', { value: k, text: HOA_TRON[k][0] }); })));
   oTron.value = L.blend;
   tt.append(tr, h('div', { class: 'hang' }, h('label', { text: 'Hòa trộn' }), oTron));
 };
@@ -445,21 +538,25 @@ A.capNhatLop = function () {
 var _quanSat = null, _hangThumb = Promise.resolve(), _henThumb = 0;
 function veThumbTrang(o) {
   var doc = S.doc, i = o._i, p = doc.pages[i], cv = o._cv, x = cv.getContext('2d');
-  if (p.loaded) {
-    x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+  function veLop() {
     x.save(); x.scale(cv.width / p.w, cv.height / p.h);
     p.layers.forEach(function (L) { drawLayer(x, L); });
     x.restore();
-    o._ve = true;
+  }
+  if (p.loaded) {
+    x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+    veLop(); o._ve = true;
     return;
   }
   _hangThumb = _hangThumb.then(async function () {
-    if (S.doc !== doc || o._ve) return;
+    if (S.doc !== doc || o._ve || doc.pages[i] !== p) return;
     try {
-      var pg = await doc.pdf.js.getPage(p.src + 1), v1 = pg.getViewport({ scale: 1 });
-      var vp = pg.getViewport({ scale: cv.width / v1.width });
+      var pg = await p.nguon.js.getPage(p.src + 1), goc = (pg.rotate + p.rot) % 360, v1 = pg.getViewport({ scale: 1, rotation: goc });
+      var vp = pg.getViewport({ scale: cv.width / v1.width, rotation: goc });
       x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
       await pg.render({ canvasContext: x, viewport: vp }).promise;
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      if (!p.loaded) veLop();                      // lớp đã dán lên trang chưa dựng ảnh nền
       o._ve = true;
     } catch (_) {}
   });
@@ -484,7 +581,7 @@ A.dungDaiTrang = function () {
 A.chonODaiTrang = function () {
   var ds = document.querySelectorAll('#dai-trang .o-trang');
   ds.forEach(function (o) {
-    var p = S.doc.pages[o._i], sua = p.touched && (p.baseModified || p.layers.length > 1);
+    var p = S.doc.pages[o._i], sua = p.nguon ? (p.baseModified || p.rot || p.layers.some(function (l) { return !l.isBase; })) : false;
     o.classList.toggle('chon', o._i === S.pageIndex);
     var nhan = o.querySelector('span');
     nhan.textContent = 'Trang ' + (o._i + 1) + (sua ? ' • đã sửa' : '');
@@ -659,7 +756,7 @@ function khoiDongPhim() {
     if (e.key === 'F1') { e.preventDefault(); return A.lenhHuongDan(); }
     if (ctrl && k === 'o') { e.preventDefault(); return A.lenhMo(); }
     if (!S.doc) return;
-    if (ctrl && k === 's') { e.preventDefault(); return A.lenhLuu(); }
+    if (ctrl && k === 's') { e.preventDefault(); return e.shiftKey ? A.luuDuAn() : A.lenhLuu(); }
     if (trongO) { if (e.key === 'Escape') e.target.blur(); return; }
     if (A.dangKeo()) return;
     if (ctrl) {
@@ -690,6 +787,8 @@ function khoiDongPhim() {
         if (S.crop) { S.crop = null; A.renderPhu(); A.capNhatSoCat(); } else if (S.sel) A.boChon();
         return;
       case 'Enter': if (S.tool === 'crop') A.apDungCat(); return;
+      case 'PageDown': e.preventDefault(); return A.gotoPage(S.pageIndex + 1);
+      case 'PageUp': e.preventDefault(); return A.gotoPage(S.pageIndex - 1);
       case 'ArrowLeft': e.preventDefault(); return A.dichLop(-buoc, 0);
       case 'ArrowRight': e.preventDefault(); return A.dichLop(buoc, 0);
       case 'ArrowUp': e.preventDefault(); return A.dichLop(0, -buoc);
@@ -725,4 +824,3 @@ A.khoiDong = function () {
   A.capNhat();
   A.khoNap();
 };
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', A.khoiDong); else A.khoiDong();

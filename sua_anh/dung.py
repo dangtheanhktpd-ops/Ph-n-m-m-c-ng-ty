@@ -36,6 +36,7 @@ def main() -> int:
         "/*{{PDFJS}}*/": an_toan_trong_script(doc("vendor/pdf.min.js"), "pdf.min.js"),
         "/*{{PDFLIB}}*/": an_toan_trong_script(doc("vendor/pdf-lib.min.js"), "pdf-lib.min.js"),
         "/*{{PDFWORKER}}*/": an_toan_trong_script(doc("vendor/pdf.worker.min.js"), "pdf.worker.min.js"),
+        "/*{{AGPSD}}*/": an_toan_trong_script(doc("vendor/ag-psd.min.js"), "ag-psd.min.js"),
         "/*{{APP}}*/": an_toan_trong_script(app, "mã phần mềm"),
     }
     for cho, noi_dung in phan.items():

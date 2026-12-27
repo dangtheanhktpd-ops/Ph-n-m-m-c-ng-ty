@@ -103,6 +103,8 @@ async function taoDuLieu(page) {
   }
   async function bam(x, y, o) { const a = await mh(x, y); await page.mouse.click(a[0], a[1], o); }
   const nutHop = ten => page.locator('#nen-hop-thoai button', { hasText: ten }).last();
+  const moMenu = ten => page.locator('#menu .muc-menu > button', { hasText: new RegExp('^' + ten + '$') }).click();
+  const mucMenu = chu => page.locator('.muc-menu.mo .bang-menu button', { hasText: chu }).first();
 
   console.log('1. Khởi động');
   await A(() => { SuaAnh.luuKieuTai = true; });
@@ -179,7 +181,7 @@ async function taoDuLieu(page) {
   await A(() => { const p = SuaAnh.S.doc.pages[0]; SuaAnh.setActive(p.layers[1].id); });
 
   console.log('3. Lưu lớp dấu thành PNG nền trong suốt');
-  await A(() => { document.querySelector('#menu').children[4].querySelector(':scope > button').click(); });
+  await moMenu('Dấu & chữ ký');
   let f = await taiVe(() => page.locator('.muc-menu.mo .bang-menu button', { hasText: 'Lưu lớp đang chọn thành PNG' }).click());
   let b = fs.readFileSync(f);
   kiem(b.slice(1, 4).toString() === 'PNG' && b.indexOf('pHYs') === 37, 'file PNG có ghi độ phân giải (pHYs)');
@@ -340,7 +342,7 @@ async function taoDuLieu(page) {
   f = await taiVe(async () => { await page.keyboard.press('Control+s'); await nutHop('Lưu').click(); }); await choXong();
   b = fs.readFileSync(f);
   kiem(/anh-chup_da-sua\.jpg$/.test(f) && b[0] === 0xFF && b[1] === 0xD8, 'Ctrl+S lưu JPG với tên mới', path.basename(f));
-  await A(() => { document.querySelector('#menu').children[0].querySelector(':scope > button').click(); });
+  await moMenu('Tệp');
   f = await taiVe(() => page.locator('.muc-menu.mo .bang-menu button', { hasText: 'Lưu ảnh PNG' }).click()); await choXong();
   t = await page.evaluate(async (s) => { const bm = await createImageBitmap(new Blob([Uint8Array.from(atob(s), c => c.charCodeAt(0))])); return [bm.width, bm.height]; }, fs.readFileSync(f).toString('base64'));
   kiem(t[0] === 400 && t[1] === 600, 'file PNG lưu ra đúng 400×600', t);
@@ -355,7 +357,7 @@ async function taoDuLieu(page) {
   f = await taiVe(async () => { await page.keyboard.press('Control+s'); await nutHop('Lưu').click(); }); await choXong();
   b = fs.readFileSync(f);
   kiem(b[13] === 1 && b.readUInt16BE(14) === 150, 'JPG lưu ra có ghi 150 dpi (in ra đúng khổ A4)', [b[13], b.readUInt16BE(14)]);
-  await A(() => { document.querySelector('#menu').children[0].querySelector(':scope > button').click(); });
+  await moMenu('Tệp');
   f = await taiVe(() => page.locator('.muc-menu.mo .bang-menu button', { hasText: 'Xuất PDF' }).click()); await choXong();
   t = await page.evaluate(async (s) => { const d = await PDFLib.PDFDocument.load(Uint8Array.from(atob(s), c => c.charCodeAt(0))), z = d.getPage(0).getSize(); return [d.getPageCount(), z.width, z.height]; }, fs.readFileSync(f).toString('base64'));
   kiem(t[0] === 1 && gan(t[1], 595.28, 0.5) && gan(t[2], 841.89, 0.8), 'ảnh scan A4 xuất PDF ra đúng khổ A4', t);

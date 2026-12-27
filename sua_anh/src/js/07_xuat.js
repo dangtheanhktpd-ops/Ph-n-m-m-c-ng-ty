@@ -172,93 +172,120 @@ A.chepLop = async function () {
 };
 
 /* ---------- Xuất PDF ---------- */
-/* Vẽ một lớp đè lên trang PDF gốc, đúng vị trí / góc xoay / cỡ như trên màn hình */
-async function veLopLenTrang(out, trang, p, L) {
-  var PL = PDFLib, c = L.canvas;
-  var png = await out.embedPng(await canvasToBytes(c, 'image/png'));
+/* Vẽ một lớp đè lên trang PDF gốc, đúng vị trí / góc xoay / cỡ như trên màn hình.
+ * khoHinh: các hình đã nhúng (lớp dán lên nhiều trang chỉ nhúng một lần cho nhẹ file) */
+async function veLopLenTrang(out, trang, p, L, khoHinh) {
+  var PL = PDFLib, c = L.canvas, png = L.anhId ? khoHinh.get(L.anhId) : null;
+  if (!png) {
+    png = await out.embedPng(await canvasToBytes(c, 'image/png'));
+    if (L.anhId) khoHinh.set(L.anhId, png);
+  }
   // ô vuông đơn vị của ảnh PDF -> điểm ảnh lớp -> điểm ảnh trang -> tọa độ PDF
   var m = new DOMMatrix(p.vt).inverse().multiply(layerMatrix(L)).multiply(new DOMMatrix([c.width, 0, 0, -c.height, 0, c.height]));
   var ten = trang.node.newXObject('SuaAnh', png.ref), ops = [PL.pushGraphicsState()];
-  if (L.opacity < 1 || L.blend === 'multiply') {
-    var gs = out.context.obj({ Type: 'ExtGState', ca: L.opacity, CA: L.opacity, BM: L.blend === 'multiply' ? 'Multiply' : 'Normal' });
+  if (L.opacity < 1 || HOA_TRON[L.blend]) {
+    var gs = out.context.obj({ Type: 'ExtGState', ca: L.opacity, CA: L.opacity, BM: HOA_TRON[L.blend] ? HOA_TRON[L.blend][1] : 'Normal' });
     ops.push(PL.setGraphicsState(trang.node.newExtGState('SuaAnhGS', gs)));
   }
   ops.push(PL.concatTransformationMatrix(m.a, m.b, m.c, m.d, m.e, m.f), PL.drawObject(ten), PL.popGraphicsState());
   trang.pushOperators.apply(trang, ops);
 }
+/* Trang PDF mà nội dung gốc chưa bị sửa điểm ảnh: khi xuất giữ nguyên nội dung gốc, chỉ vẽ thêm lớp */
 function trangConNguyen(p) {
+  if (!p.nguon || p.baseModified) return false;
   var nen = p.layers[0];
-  return !p.baseModified && nen && nen.isBase && nen.visible && nen.opacity === 1 && isIdentity(nen, p);
+  if (!nen || !nen.isBase) return true;                       // chưa dựng ảnh nền: chắc chắn còn nguyên
+  return nen.visible && nen.opacity === 1 && isIdentity(nen, p);
 }
+function lopPhu(p) { return p.layers.filter(function (L) { return !L.isBase && L.visible && L.opacity > 0; }); }
 async function anhJpgTrang(out, p) {
   return out.embedJpg(await canvasToBytes(flatten(p, '#ffffff'), 'image/jpeg', 0.92));
 }
-/* khoAnh: khổ trang (point) cho ảnh không rõ kích thước thật: {w,h} hoặc null */
-async function taoPdf(doc, khoAnh, tienDo) {
-  var PL = PDFLib, out = null, i, p, n = doc.pages.length, tatCaAnh = doc.kind !== 'pdf', ghiChu = null;
-  if (doc.kind === 'pdf') {
-    try { out = await PL.PDFDocument.load(doc.pdf.bytes); if (out.getPageCount() !== n) throw new Error('lệch số trang'); }
-    catch (e) { out = null; tatCaAnh = true; ghiChu = 'File gốc có bảo vệ (mật khẩu/khóa sửa) hoặc cấu trúc lạ nên các trang được xuất thành ảnh, chữ trong file không còn bôi đen chọn được.'; }
-  }
-  if (tatCaAnh) {
-    out = await PL.PDFDocument.create();
-    for (i = 0; i < n; i++) {
-      p = doc.pages[i];
-      if (tienDo) tienDo('Đang xuất trang ' + (i + 1) + '/' + n + '…');
-      var daCo = p.loaded;
-      if (!daCo) await taiTrang(doc, i);
-      var img = await anhJpgTrang(out, p), w, hh;
-      if (p.scale) { w = p.w / p.scale; hh = p.h / p.scale; }
-      else { w = khoAnh.w; hh = khoAnh.h; }
-      var tr = out.addPage([w, hh]), k = Math.min(w / p.w, hh / p.h);
-      tr.drawImage(img, { x: (w - p.w * k) / 2, y: (hh - p.h * k) / 2, width: p.w * k, height: p.h * k });
-      if (!daCo && !p.touched) { p.layers = []; p.loaded = false; }
+/* khoAnh: khổ trang (point) cho trang ảnh không rõ kích thước thật: {w,h} hoặc null;
+ * chiTrang: chỉ xuất các trang này (tách file); mặc định xuất cả tài liệu. */
+async function taoPdf(doc, khoAnh, tienDo, chiTrang) {
+  var PL = PDFLib, ds = chiTrang || doc.pages, n = ds.length, ghiChu = null, i, p;
+  var nguonDung = [];
+  ds.forEach(function (q) { if (q.nguon && nguonDung.indexOf(q.nguon) < 0) nguonDung.push(q.nguon); });
+  var banMo = new Map();
+  async function moNguon(ng) {                                 // mở file nguồn bằng pdf-lib; không mở được thì trả về null
+    if (!banMo.has(ng)) {
+      var d = null;
+      try { d = await PL.PDFDocument.load(ng.bytes); if (d.getPageCount() !== ng.js.numPages) d = null; } catch (e) { d = null; }
+      if (!d) ghiChu = 'File "' + ng.ten + '" có bảo vệ (mật khẩu / khóa sửa) hoặc cấu trúc lạ nên các trang của nó được xuất thành ảnh, chữ không còn bôi đen chọn được.';
+      banMo.set(ng, d);
     }
-  } else {
-    for (i = 0; i < n; i++) {
-      p = doc.pages[i];
-      if (!p.loaded || !p.touched) continue;                 // trang chưa đụng tới: giữ nguyên
-      var tren = p.layers.filter(function (L) { return !L.isBase && L.visible && L.opacity > 0; });
-      if (tienDo) tienDo('Đang xuất trang ' + (i + 1) + '/' + n + '…');
-      if (trangConNguyen(p)) {
-        for (var j = 0; j < tren.length; j++) await veLopLenTrang(out, out.getPage(i), p, tren[j]);
-      } else {
-        var anh = await anhJpgTrang(out, p), wPt = p.w / p.scale, hPt = p.h / p.scale;
-        out.removePage(i);
-        out.insertPage(i, [wPt, hPt]).drawImage(anh, { x: 0, y: 0, width: wPt, height: hPt });
-      }
+    return banMo.get(ng);
+  }
+  // "Tại chỗ": tài liệu vẫn là đúng một file nguồn, đủ trang và đúng thứ tự -> sửa ngay trên bản gốc,
+  // giữ được mục lục, biểu mẫu... Còn lại: tạo file mới rồi chép từng trang sang.
+  var out = null, taiCho = !chiTrang && nguonDung.length === 1 && n === nguonDung[0].js.numPages &&
+    ds.every(function (q, k) { return q.nguon === nguonDung[0] && q.src === k; });
+  if (taiCho) { out = await moNguon(nguonDung[0]); if (!out) taiCho = false; }
+  var banChep = new Map();
+  if (!taiCho) {
+    out = await PL.PDFDocument.create();
+    for (i = 0; i < nguonDung.length; i++) {
+      var d = await moNguon(nguonDung[i]); if (!d) continue;
+      var can = ds.filter(function (q) { return q.nguon === nguonDung[i] && trangConNguyen(q); });
+      var chep = await out.copyPages(d, can.map(function (q) { return q.src; }));
+      can.forEach(function (q, k) { banChep.set(q, chep[k]); });
+    }
+  }
+  var khoHinh = new Map();
+  for (i = 0; i < n; i++) {
+    p = ds[i];
+    if (tienDo && (n > 1)) tienDo('Đang xuất trang ' + (i + 1) + '/' + n + '…');
+    var tren = lopPhu(p), tr;
+    if (trangConNguyen(p) && (taiCho || banChep.has(p))) {
+      tr = taiCho ? out.getPage(i) : out.addPage(banChep.get(p));
+      if (p.rot) tr.setRotation(PL.degrees((tr.getRotation().angle + p.rot) % 360));
+      for (var j = 0; j < tren.length; j++) await veLopLenTrang(out, tr, p, tren[j], khoHinh);
+    } else {
+      var daCo = p.loaded;
+      if (!daCo) await taiTrang(doc, doc.pages.indexOf(p));
+      var anh = await anhJpgTrang(out, p), w, hh;
+      if (p.scale) { w = p.w / p.scale; hh = p.h / p.scale; } else { w = khoAnh.w; hh = khoAnh.h; if ((p.w > p.h) !== (w > hh)) { var t = w; w = hh; hh = t; } }
+      if (taiCho) { out.removePage(i); tr = out.insertPage(i, [w, hh]); } else tr = out.addPage([w, hh]);
+      var k = Math.min(w / p.w, hh / p.h);
+      tr.drawImage(anh, { x: (w - p.w * k) / 2, y: (hh - p.h * k) / 2, width: p.w * k, height: p.h * k });
+      if (!daCo) nhaTrang(p);
     }
   }
   return { bytes: await out.save(), ghiChu: ghiChu };
 }
 A.taoPdf = taoPdf;
 
-A.xuatPdf = async function () {
-  var doc = S.doc, p = curPage(); if (!doc) return;
-  var kho = null;
-  if (doc.kind !== 'pdf' && !p.scale) {
-    // Ảnh không ghi kích thước thật: hỏi khổ giấy
-    var ngang = p.w > p.h;
-    var oKho = h('select', null,
-      h('option', { value: 'A4', text: 'A4 (210 × 297 mm)' }), h('option', { value: 'A3', text: 'A3 (297 × 420 mm)' }),
-      h('option', { value: 'A5', text: 'A5 (148 × 210 mm)' }), h('option', { value: 'anh', text: 'Theo đúng cỡ ảnh ở 150 dpi' }));
-    var ok = await A.hopThoai({
-      tieuDe: 'Xuất PDF', than: [
-        h('p', { text: 'File ảnh này không ghi kích thước in. Chọn khổ giấy cho trang PDF (ảnh được đặt vừa khít, giữ nguyên tỉ lệ, trang ' + (ngang ? 'ngang' : 'dọc') + '):' }),
-        h('div', { class: 'hang' }, h('label', { text: 'Khổ giấy' }), oKho)],
-      nut: [{ ten: 'Hủy', huy: true }, { ten: 'Xuất', chinh: true, giaTri: true }],
-    }).xong;
-    if (!ok) return;
-    var mm = { A4: [210, 297], A3: [297, 420], A5: [148, 210] }[oKho.value];
-    if (mm) { var a = mm[0] / 25.4 * 72, b = mm[1] / 25.4 * 72; kho = ngang ? { w: b, h: a } : { w: a, h: b }; }
-    else kho = { w: p.w / 150 * 72, h: p.h / 150 * 72 };
-  }
-  var noi = await chonNoiLuu(tenMoi(doc.name, '.pdf'), 'application/pdf', '.pdf', 'Tài liệu PDF');
+/* Trang ảnh không ghi kích thước in: hỏi khổ giấy. Trả về {w,h} (point), null nếu không cần, false nếu người dùng hủy */
+async function hoiKhoGiay(ds) {
+  var thieu = ds.filter(function (p) { return !p.scale; });
+  if (!thieu.length) return null;
+  var p = thieu[0];
+  var oKho = h('select', null,
+    h('option', { value: 'A4', text: 'A4 (210 × 297 mm)' }), h('option', { value: 'A3', text: 'A3 (297 × 420 mm)' }),
+    h('option', { value: 'A5', text: 'A5 (148 × 210 mm)' }), h('option', { value: 'anh', text: 'Theo đúng cỡ ảnh ở 150 dpi' }));
+  var ok = await A.hopThoai({
+    tieuDe: 'Xuất PDF', than: [
+      h('p', { text: 'Ảnh này không ghi kích thước in. Chọn khổ giấy cho trang PDF (ảnh được đặt vừa khít, giữ nguyên tỉ lệ, tự chọn trang dọc hay ngang):' }),
+      h('div', { class: 'hang' }, h('label', { text: 'Khổ giấy' }), oKho)],
+    nut: [{ ten: 'Hủy', huy: true }, { ten: 'Xuất', chinh: true, giaTri: true }],
+  }).xong;
+  if (!ok) return false;
+  var mm = { A4: [210, 297], A3: [297, 420], A5: [148, 210] }[oKho.value];
+  if (mm) return { w: mm[0] / 25.4 * 72, h: mm[1] / 25.4 * 72 };
+  return { w: Math.min(p.w, p.h) / 150 * 72, h: Math.max(p.w, p.h) / 150 * 72 };
+}
+/* ds: chỉ xuất các trang này (tách file); themTen: phần thêm vào tên file */
+A.xuatPdf = async function (ds, themTen) {
+  var doc = S.doc; if (!doc) return;
+  var kho = await hoiKhoGiay(ds || doc.pages);
+  if (kho === false) return;
+  var noi = await chonNoiLuu(tenMoi(doc.name, '.pdf', themTen), 'application/pdf', '.pdf', 'Tài liệu PDF');
   if (!noi) return;
   await A.chay('Đang xuất PDF…', async function () {
-    var kq = await taoPdf(doc, kho, function (chu) { $('#chu-ban').textContent = chu; });
+    var kq = await taoPdf(doc, kho, function (chu) { $('#chu-ban').textContent = chu; }, ds || null);
     await noi.ghi(new Blob([kq.bytes], { type: 'application/pdf' }));
-    doc.dirty = false;
+    if (!ds) doc.dirty = false;
     if (kq.ghiChu) A.thongBaoHop('Lưu ý khi xuất', kq.ghiChu);
   });
 };
