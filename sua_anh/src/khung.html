@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Sửa Ảnh – chỉnh ảnh và dấu trên PDF</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/*{{CSS}}*/
+</style>
+</head>
+<body>
+<header id="thanh-tren">
+  <div class="ten-pm" title="Sửa Ảnh">Sửa&nbsp;Ảnh</div>
+  <nav id="menu"></nav>
+  <div class="nhom">
+    <button id="nut-mo" title="Mở ảnh hoặc PDF (Ctrl+O)">Mở…</button>
+    <button id="nut-luu" title="Lưu thành file mới, file gốc giữ nguyên (Ctrl+S)">Lưu…</button>
+    <button id="nut-tach" class="nut-chinh" title="Tách dấu hoặc chữ ký trong vùng chọn ra nền trong suốt">Tách dấu / chữ ký</button>
+  </div>
+  <div class="nhom">
+    <button id="nut-hoan-tac" class="nut-bieu-tuong" title="Hoàn tác (Ctrl+Z)">↶</button>
+    <button id="nut-lam-lai" class="nut-bieu-tuong" title="Làm lại (Ctrl+Y)">↷</button>
+  </div>
+  <div class="nhom">
+    <button id="nut-thu-nho" class="nut-bieu-tuong" title="Thu nhỏ (Ctrl −)">−</button>
+    <button id="nut-ti-le" title="Về 100% (Ctrl+1)">100%</button>
+    <button id="nut-phong-to" class="nut-bieu-tuong" title="Phóng to (Ctrl +)">+</button>
+    <button id="nut-vua" title="Vừa màn hình (Ctrl+0)">Vừa màn hình</button>
+  </div>
+  <div id="ten-file"></div>
+</header>
+
+<div id="than">
+  <aside id="hop-cong-cu"></aside>
+  <aside id="dai-trang" hidden></aside>
+  <main id="vung-ve">
+    <canvas id="khung-ve"></canvas>
+    <canvas id="khung-phu"></canvas>
+    <div id="man-chao">
+      <div class="hop-chao">
+        <h1>Sửa Ảnh</h1>
+        <p class="lon">Kéo thả ảnh hoặc file PDF vào đây</p>
+        <p>hoặc</p>
+        <p><button id="nut-mo-lon" class="nut-chinh">Mở file…</button></p>
+        <p class="nho">Dán ảnh từ bộ nhớ tạm bằng <kbd>Ctrl</kbd>+<kbd>V</kbd> cũng được.</p>
+        <p class="nho">File được xử lý ngay trên máy này, không gửi đi đâu. Bản đã sửa luôn lưu thành file mới, file gốc giữ nguyên.</p>
+      </div>
+    </div>
+    <div id="lop-keo-tha" hidden><div>Thả file vào đây</div></div>
+  </main>
+  <aside id="bang-phai">
+    <section>
+      <h2 id="td-tuy-chon">Công cụ</h2>
+      <div id="tuy-chon"></div>
+    </section>
+    <section class="co-gian">
+      <h2>Lớp</h2>
+      <div id="thanh-lop"></div>
+      <div id="ds-lop"></div>
+      <div id="tt-lop"></div>
+    </section>
+    <section>
+      <h2>Kho dấu, chữ ký</h2>
+      <div id="kho-dau"></div>
+    </section>
+  </aside>
+</div>
+
+<footer id="thanh-duoi">
+  <span id="goi-y"></span>
+  <span class="gian"></span>
+  <span id="tt-toa-do"></span>
+  <span id="tt-kich-thuoc"></span>
+</footer>
+
+<div id="nen-hop-thoai" hidden></div>
+<div id="ban-rong" hidden><div class="hop-ban"><div class="vong-quay"></div><div id="chu-ban">Đang xử lý…</div></div></div>
+<div id="thong-bao"></div>
+<input type="file" id="chon-file" hidden>
+
+<script>
+/*{{PDFJS}}*/
+</script>
+<script>
+/*{{PDFLIB}}*/
+</script>
+<script type="text/plain" id="ma-worker-pdf">
+/*{{PDFWORKER}}*/
+</script>
+<script>
+/*{{APP}}*/
+</script>
+</body>
+</html>

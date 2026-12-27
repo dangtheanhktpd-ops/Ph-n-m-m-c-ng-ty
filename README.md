@@ -1,5 +1,7 @@
 # LĐ-CAD – Tự động sinh bản vẽ đường dây & trạm biến áp
 
+> Kho này còn có phần mềm **Sửa Ảnh** (chỉnh ảnh, tách dấu / chữ ký, dán vào PDF; một file HTML, không cần cài đặt): xem [`sua_anh/`](sua_anh/README.md).
+
 Nhập số liệu (Excel hoặc trên giao diện), phần mềm tự kiểm tra, vẽ ra file **DXF** mở bằng AutoCAD/ZWCAD và lập **bảng vật tư** Excel.
 
 ## Trạng thái: xong mốc 1, đang làm mốc 2
